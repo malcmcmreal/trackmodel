@@ -1,0 +1,11 @@
+{
+  "name": "trackmodel",
+  "version": "0.1.0",
+  "description": "Interactive forward model of fission track formation and annealing in a single apatite grain",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "validate": "node scripts/validate.js > docs/validation.md"
+  }
+}
