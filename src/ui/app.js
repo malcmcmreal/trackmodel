@@ -4,6 +4,7 @@ import { Simulation } from '../physics/simulation.js';
 import { DURANGO } from '../physics/constants.js';
 import { kineticsFromDpar } from '../physics/annealing.js';
 import { MONAZITE } from '../physics/monazite.js';
+import { ZIRCON, ZIRCON_MODELS } from '../physics/zircon.js';
 import { Slice } from '../physics/slice.js';
 import { Axes, TTEditor, fitCanvas } from './plots.js';
 import { GrainView, ramp } from './view3d.js';
@@ -12,16 +13,27 @@ const $ = (id) => document.getElementById(id);
 const MAX_TRACKS = 20000; // simulated tracks; above this each one stands for several
 const STEPS_TARGET = 400; // time steps across the whole history
 
+const DEFAULT_PATH = [
+  { t: 100, T: 140 },
+  { t: 70, T: 100 },
+  { t: 40, T: 45 },
+  { t: 25, T: 85 },
+  { t: 0, T: 15 },
+];
+// Zircon anneals at far higher temperatures: a path through the ZPAZ
+const ZIRCON_PATH = [
+  { t: 100, T: 420 },
+  { t: 70, T: 300 },
+  { t: 40, T: 180 },
+  { t: 25, T: 260 },
+  { t: 0, T: 15 },
+];
+const TMAX = { apatite: 200, monazite: 200, zircon: 500 };
+
 const state = {
   mode: 'path',
   startAge: 100,
-  path: [
-    { t: 100, T: 140 },
-    { t: 70, T: 100 },
-    { t: 40, T: 45 },
-    { t: 25, T: 85 },
-    { t: 0, T: 15 },
-  ],
+  path: DEFAULT_PATH.map((n) => ({ ...n })),
   sim: null,
   series: [], // statsAt(k) per step
   k: -1, // displayed step
@@ -38,10 +50,15 @@ function params() {
   return {
     mineral: $('mineral').value,
     monaziteDensity: $('monaziteDensity').value,
+    zirconModel: $('zirconModel').value,
     width: num('width'),
     length: num('length'),
     uMean: Math.max(0, num('uMean')),
     uSd: Math.max(0, num('uSd')),
+    uZoning: $('uZoning').value,
+    uRim: Math.max(0, num('uRim') || 0),
+    uZoneWidth: Math.max(0.5, num('uZoneWidth') || 10),
+    uZoneShape: $('uZoneShape').value,
     seed: Math.max(1, Math.round(num('seed'))),
     etchant: $('etchant').value,
     dpar: num('dpar'),
@@ -52,6 +69,17 @@ function params() {
     segmentHighAngle: $('segment').checked,
     lengthModel: $('lengthModel').value,
   };
+}
+
+function showZoning() {
+  const z = $('uZoning').value;
+  const zoned = z !== 'none';
+  $('zoneControls').hidden = !zoned;
+  $('zoneHelp').hidden = !zoned;
+  $('uMeanLabel').textContent = zoned ? (z === 'oscillatory' ? 'U, inner bands (ppm)' : 'U core (ppm)') : 'U mean (ppm)';
+  $('uRimLabel').textContent = z === 'oscillatory' ? 'U, outer bands (ppm)' : 'U rim (ppm)';
+  $('zoneWidthRow').hidden = z === 'linear';
+  $('zoneWidthLabel').textContent = z === 'oscillatory' ? 'Band thickness (µm)' : 'Rim thickness (µm)';
 }
 
 function newSim() {
@@ -65,6 +93,10 @@ function showKinetics() {
   const p = params();
   if (p.mineral === 'monazite') {
     $('kinetics').innerHTML = `l₀ ${(p.l0c ?? MONAZITE.l0).toFixed(2)} µm${p.l0c ? ' (your value)' : ' (Jones et al. 2021)'}<br>Total annealing at r = 0.5`;
+    return;
+  }
+  if (p.mineral === 'zircon') {
+    $('kinetics').innerHTML = `${ZIRCON_MODELS[p.zirconModel].name}<br>l₀ ${(p.l0c ?? ZIRCON.l0).toFixed(2)} µm${p.l0c ? ' (your value)' : ''}<br>Total annealing at r = 0.2`;
     return;
   }
   const k = kineticsFromDpar(p.dpar, p.etchant);
@@ -197,6 +229,8 @@ function drawSurface(slice, res) {
   };
   poly(out, { fillStyle: '#fbf7f2', strokeStyle: '#9aa0a6', lineWidth: 1 });
   ctx.fill();
+  if ($('showUMap').checked) drawUMap(ctx, slice, X, sc, [x0, x1, y0, y1], () => poly(out, {}));
+  poly(out, { strokeStyle: '#9aa0a6', lineWidth: 1 });
   ctx.stroke();
   const inner = slice.countPolygon.map((p) => slice.to2D(p));
   if (inner.length >= 3) {
@@ -231,7 +265,28 @@ function drawSurface(slice, res) {
   ctx.fillText(`${bar} µm`, w - pad, h - 12);
   ctx.textAlign = 'left';
   ctx.fillStyle = '#6b7078';
-  ctx.fillText('dots: surface intersections · dashed: counting area', pad, 12);
+  ctx.fillText(`dots: surface intersections · dashed: counting area${$('showUMap').checked ? ' · shading: U' : ''}`, pad, 12);
+}
+
+/** Shade the polished surface by U concentration (light grey = low, dark = high). */
+function drawUMap(ctx, slice, X, sc, [x0, x1, y0, y1], clipPath) {
+  const field = state.sim.uField;
+  const hi = field.maxPpm;
+  if (!(hi > 0)) return;
+  const cell = Math.max(Math.max(x1 - x0, y1 - y0) / 160, field.zoning === 'none' ? field.voxel / 2 : Math.min(field.voxel, field.width) / 4);
+  const o = slice.n.map((x) => x * slice.d);
+  ctx.save();
+  clipPath();
+  ctx.clip();
+  for (let a = x0; a < x1; a += cell)
+    for (let b = y0; b < y1; b += cell) {
+      const p = [0, 1, 2].map((q) => o[q] + (a + cell / 2) * slice.u[q] + (b + cell / 2) * slice.v[q]);
+      const f = field.ppmAt(p) / hi;
+      ctx.fillStyle = `rgba(214,170,60,${(0.08 + 0.5 * f).toFixed(3)})`;
+      const [px, py] = X([a, b + cell]);
+      ctx.fillRect(px, py, cell * sc + 0.6, cell * sc + 0.6);
+    }
+  ctx.restore();
 }
 
 function drawSemiHist(res) {
@@ -282,11 +337,14 @@ function render() {
   view.setGrain(sim.grain);
   view.ageRange = [state.startAge, 0];
   view.rcMin = sim.mineral.rcMin;
-  tt.paz = sim.mineral.id === 'monazite'
+  const mid = sim.mineral.id;
+  tt.paz = mid === 'monazite'
     ? { lo: 0, hi: 143, label: 'MPAZ (10 Myr) from below 0 to ~143 °C' }
-    : { lo: 60, hi: 110, label: 'PAZ ~60–110 °C' };
-  mtlAxes.y0 = sim.mineral.id === 'monazite' ? 3 : 6;
-  mtlAxes.y1 = sim.mineral.id === 'monazite' ? 12 : 17;
+    : mid === 'zircon'
+      ? { lo: 150, hi: 350, label: 'ZPAZ (10 Myr, zero damage) ~150–350 °C' }
+      : { lo: 60, hi: 110, label: 'PAZ ~60–110 °C' };
+  mtlAxes.y0 = mid === 'apatite' ? 6 : 3;
+  mtlAxes.y1 = mid === 'apatite' ? 17 : 12;
   view.colorBy = $('colorBy').value;
   view.showGhost = $('showGhost').checked;
   const snap = k >= 0 ? sim.snapshot(k) : null;
@@ -301,7 +359,7 @@ function render() {
   drawLegend();
 
   // t–T plot
-  tt.setRange(state.startAge);
+  tt.setRange(state.startAge, TMAX[sim.mineral.id] ?? 200);
   tt.editable = state.mode === 'path';
   tt.path = state.path;
   if (state.mode === 'slider') {
@@ -508,6 +566,10 @@ $('startAge').onchange = () => {
   state.path = state.path.map((n) => ({ t: (n.t / old) * a, T: n.T }));
   rebuild();
 };
+for (const id of ['uZoning', 'uRim', 'uZoneWidth', 'uZoneShape']) $(id).onchange = () => {
+  showZoning();
+  rebuild();
+};
 for (const id of ['width', 'length', 'uMean', 'uSd', 'seed', 'dpar', 'l0c', 'kinetics-src', 'minLength', 'collapseLength', 'segment', 'lengthModel']) $(id).onchange = rebuild;
 let prevEtchant = $('etchant').value;
 $('etchant').onchange = () => {
@@ -524,27 +586,45 @@ $('durango').onclick = () => {
 };
 $('colorBy').onchange = render;
 $('monaziteDensity').onchange = rebuild;
+$('zirconModel').onchange = rebuild;
 $('mineral').onchange = () => {
-  const mz = $('mineral').value === 'monazite';
+  const m = $('mineral').value;
+  const mz = m === 'monazite';
+  const zr = m === 'zircon';
+  // switch to a path in the right temperature range when entering or leaving zircon
+  const wasZircon = state.sim?.mineral.id === 'zircon';
+  if (zr !== wasZircon) {
+    const base = zr ? ZIRCON_PATH : DEFAULT_PATH;
+    state.path = base.map((n) => ({ t: (n.t / 100) * state.startAge, T: n.T }));
+  }
+  $('temp').max = TMAX[m];
+  if (parseFloat($('temp').value) > TMAX[m]) $('temp').value = TMAX[m];
+  $('tempOut').textContent = `${$('temp').value} °C`;
   $('monazite-only').hidden = !mz;
-  $('apatite-only').hidden = mz;
-  $('apatite-only-2').hidden = mz;
-  $('l0label').textContent = mz ? 'l₀ override (µm)' : 'l₀,c override (µm)';
-  $('l0c').placeholder = mz ? '10.60 (Jones et al.)' : 'from Dpar';
+  $('zircon-only').hidden = !zr;
+  $('apatite-only').hidden = m !== 'apatite';
+  $('apatite-only-2').hidden = m !== 'apatite';
+  $('l0label').textContent = m === 'apatite' ? 'l₀,c override (µm)' : 'l₀ override (µm)';
+  $('l0c').placeholder = mz ? '10.60 (Jones et al.)' : zr ? '11.17' : 'from Dpar';
   $('l0c').value = '';
   const set = (id, v) => ($(id).value = v);
   if (mz) {
-    set('uMean', 2000); set('uSd', 300); set('width', 80); set('length', 120);
+    set('uMean', 2000); set('uRim', 8000); set('uSd', 300); set('width', 80); set('length', 120);
+  } else if (zr) {
+    set('uMean', 300); set('uRim', 1000); set('uSd', 50); set('width', 80); set('length', 160);
   } else {
-    set('uMean', 20); set('uSd', 4); set('width', 100); set('length', 200);
+    set('uMean', 20); set('uRim', 80); set('uSd', 4); set('width', 100); set('length', 200);
   }
   $('subtitle').textContent = mz
     ? 'Fission track formation and annealing in a single monazite grain · Jones et al. (2021)'
-    : 'Fission track formation and annealing in a single apatite grain · Ketcham et al. (2007)';
+    : zr
+      ? 'Fission track formation and annealing in a single zircon grain · Yamada et al. (2007), Guenthner et al. (2013)'
+      : 'Fission track formation and annealing in a single apatite grain · Ketcham et al. (2007)';
   rebuild();
 };
 for (const id of ['showSlice', 'sliceAngle', 'sliceOffset', 'sliceMargin']) $(id).oninput = () => !state.playing && render();
 $('showGhost').onchange = render;
+$('showUMap').onchange = render;
 window.addEventListener('resize', () => render());
 window.addEventListener('keydown', (e) => {
   if (e.code === 'Space' && e.target.tagName !== 'INPUT') {
@@ -556,4 +636,5 @@ window.addEventListener('keydown', (e) => {
 // expose for debugging in the console
 window.trackmodel = state;
 
+showZoning();
 setMode('path');

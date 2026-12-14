@@ -34,12 +34,23 @@
       <section>
         <h2>Grain</h2>
         <label>Mineral
-          <select id="mineral"><option value="apatite">Apatite</option><option value="monazite">Monazite</option></select>
+          <select id="mineral"><option value="apatite">Apatite</option><option value="monazite">Monazite</option><option value="zircon">Zircon</option></select>
         </label>
         <label>Width across flats (µm) <input id="width" type="number" value="100" min="20" max="400" /></label>
         <label>Length along c (µm) <input id="length" type="number" value="200" min="20" max="800" /></label>
-        <label>U mean (ppm) <input id="uMean" type="number" value="20" min="0" max="20000" step="0.1" /></label>
+        <label>U zoning
+          <select id="uZoning"><option value="none">None (normal spread only)</option><option value="coreRim">Core and rim</option><option value="linear">Linear, core to rim</option><option value="oscillatory">Oscillatory bands</option></select>
+        </label>
+        <label><span id="uMeanLabel">U mean (ppm)</span> <input id="uMean" type="number" value="20" min="0" max="20000" step="0.1" /></label>
+        <div id="zoneControls" hidden>
+          <label><span id="uRimLabel">U rim (ppm)</span> <input id="uRim" type="number" value="80" min="0" max="20000" step="0.1" /></label>
+          <label id="zoneWidthRow"><span id="zoneWidthLabel">Rim thickness (µm)</span> <input id="uZoneWidth" type="number" value="10" min="0.5" max="200" step="0.5" /></label>
+          <label>Zone shape
+            <select id="uZoneShape"><option value="concentric">Concentric, all faces</option><option value="radial">Radial, prism faces only</option></select>
+          </label>
+        </div>
         <label>U spread, 1σ (ppm) <input id="uSd" type="number" value="4" min="0" max="10000" step="0.1" /></label>
+        <div class="help" id="zoneHelp" hidden>Zones are shells parallel to the crystal faces. The spread adds voxel-to-voxel noise on top. Semi-tracks on a slice come from U within half a track length (about 8 µm in apatite) of either side of the surface, so a slice near a zone boundary gives a biased age.</div>
         <label>Random seed <input id="seed" type="number" value="1" min="1" step="1" /></label>
       </section>
 
@@ -50,6 +61,12 @@
           <label>Length–density relation
             <select id="monaziteDensity"><option value="geometric">ρ = r (isotropic geometry)</option><option value="linear">ρ = 2(r − 0.5) (Thermochron.jl)</option></select>
           </label>
+        </div>
+        <div id="zircon-only" hidden>
+          <label>Annealing model
+            <select id="zirconModel"><option value="guenthner2013">Fanning curvilinear (Guenthner et al. 2013)</option><option value="yamada2007">Parallel curvilinear (Yamada et al. 2007)</option></select>
+          </label>
+          <div class="help">Both are zero-damage fits to the Yamada et al. (2007) annealing data. Track density follows Tagami et al. (1999), ρ = 1.25(r − 0.2). Tracks are treated as isotropic, and radiation damage is not included.</div>
         </div>
         <div id="apatite-only">
         <label>Annealing kinetics
@@ -83,6 +100,7 @@
           <input id="sliceOffset" type="range" min="-50" max="50" step="0.5" value="0" />
         </label>
         <label>Edge margin for counting (µm) <input id="sliceMargin" type="number" value="10" min="0" max="100" step="1" /></label>
+        <label class="check"><input id="showUMap" type="checkbox" checked /> Shade surface by U</label>
         <div class="help">Material above the plane is polished away. Semi-tracks are the etchable track segments left below the surface.</div>
       </section>
 

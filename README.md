@@ -34,7 +34,13 @@ Tracks are grouped into cohorts, one per time step. Each step converts a cohort'
 `src/physics/simulation.js` simulates one grain:
 
 - **Grain**: a hexagonal prism (default 100 µm across flats, 200 µm along c) with c along z.
-- **Uranium**: voxels (default 10 µm) each get a concentration drawn from a normal distribution (default 10 ± 2 ppm, truncated at 0). Setting the spread to 0 gives a homogeneous grain. Zoning can be added later as another field type.
+- **Uranium**: voxels (default 10 µm) each get a concentration drawn from a normal distribution (default 10 ± 2 ppm, truncated at 0). Setting the spread to 0 gives a homogeneous grain.
+- **Uranium zoning** (`uZoning`): zones are shells parallel to the crystal faces, set by a point's depth below the surface. `'concentric'` shells follow all faces; `'radial'` shells follow the prism faces only, so zones are hexagonal tubes around c. Styles:
+  - `'coreRim'`: `uRim` within `uZoneWidth` µm of the surface, `uMean` (the core) inside
+  - `'linear'`: linear from `uRim` at the surface to `uMean` at the centre
+  - `'oscillatory'`: bands `uZoneWidth` µm thick, alternating `uRim` (outermost) and `uMean`
+
+  The normal spread is added on top as voxel noise. Zone edges are sharp (evaluated exactly, not on the voxel grid), and fission sites follow the zoned U. A slice's U is measured on the surface, but its semi-tracks come from U within half a track length either side of it, so a slice just inside a U-rich rim gives an age that is too old and one just inside a U-poor zone an age that is too young. For example, a 20 ppm core with a 10 µm, 150 ppm rim, held at 20 °C for 50 Myr, gives slice ages of 45–47 Ma through the core but 103 Ma for a prism slice 10 µm below the face.
 - **Track formation**: in each time step the number of new tracks is Poisson distributed with mean λf · N(238U) · (e^{λt0} − e^{λt1}) / λ. Each track has a U-weighted position, an isotropic direction and joins that step's cohort. `trackScale` lets one simulated track stand for several real ones when counts get large.
 - **Annealing**: each track's length is l(rc · l0,c, θ) from its cohort's rc and its angle θ to c. Tracks are centred on the fission site and clipped where they leave the grain.
 - **Short tracks**: tracks shorter than 2.18 µm are never observed. That is the minimum detectable length used by AFTSolve (Ketcham et al. 2003), the shortest of over 38,000 tracks in Carlson et al. (1999). Between 2.18 and 4 µm a track's chance of still being seen falls steeply (cubically), because highly annealed high-angle tracks break up by segmentation rather than linger as short tracks (Ketcham et al. 1999). Both limits are adjustable in the app.
@@ -83,6 +89,23 @@ Choose **Monazite** in the app, or pass `mineral: 'monazite'` to `Simulation` (`
   - Radiation-enhanced (alpha) annealing is not included.
   - The grain is drawn as a prism like apatite.
 - **Consequences**: monazite anneals noticeably even at surface temperatures. At 20 °C, tracks reach r ≈ 0.76 within 10 Myr. Young tracks also survive for a few hundred thousand years at 160 °C.
+
+## Zircon
+
+Choose **Zircon** in the app, or pass `mineral: 'zircon'` to `Simulation` (`src/physics/zircon.js`).
+
+- **Annealing**: two zero-damage fits to the Yamada et al. (2007, Chem. Geol. 236, 75–91) annealing data, chosen with `zirconModel`:
+  - `'guenthner2013'` (default): fanning curvilinear, in the same simplified Box-Cox form as Ketcham et al. (2007) apatite, re-fitted by Guenthner et al. (2013, Am. J. Sci. 313, 145–198). C0 = 6.24534, C1 = −0.11977, C2 = −314.93688, C3 = −14.2868, α = −0.0572069.
+  - `'yamada2007'`: parallel curvilinear, ln(−ln r) = c0 + c1(ln t − b ln(1/T)), with c0 = −63.37 (t in hours), c1 = 0.212 and b = 43.
+  
+  The coefficients match Thermochron.jl. Over 10 Myr, r = 0.95 is reached at 149 °C (147 °C for Yamada) and total annealing at 358 °C (339 °C). The two fits agree to within 0.015 in r at laboratory conditions (1 h at 500–800 °C).
+- **Density**: ρ = 1.25(r − 0.2) (Tagami et al. 1999), so tracks are fully annealed at r = 0.2.
+- **Initial length**: l0 = 11.17 µm (Thermochron.jl default), and you can override it.
+- **Assumptions**:
+  - Tracks are isotropic. Zircon's anisotropic etching and annealing are not modelled.
+  - Kinetics are zero-damage. Radiation damage, which makes zircon anneal at lower temperatures (Rahn et al. 2004), is not included.
+  - Individual track lengths have a reduced SD of 0.07 (about 0.8 µm).
+- **In the app**: choosing zircon switches to a 300 ppm grain and a t–T path through the zircon partial annealing zone. The t–T plot and the temperature slider extend to 500 °C.
 
 ## Using the app
 

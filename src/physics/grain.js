@@ -80,18 +80,43 @@ export function u238AtomsPerUm3(ppm, density = DURANGO.density) {
   return perCm3 * 1e-12;
 }
 
+/** Uranium zoning styles understood by UField. */
+export const ZONING = ['none', 'coreRim', 'linear', 'oscillatory'];
+
 /**
- * Uranium field on a regular voxel grid. In "normal" mode each voxel's
- * concentration is drawn from N(mean, sd), truncated at zero; sd = 0 gives a
- * homogeneous grain. Zoning profiles can be added as other field types with
- * the same interface: ppmAt(p), maxPpm, meanPpm.
+ * Uranium field: a zoning profile plus voxel-to-voxel noise.
+ *
+ * The profile depends only on a point's depth below the grain surface, so
+ * zones are nested shells parallel to the crystal faces, as growth zoning is.
+ *  - zoneShape 'concentric': depth to the nearest face, prism or basal
+ *  - zoneShape 'radial':     depth to the nearest prism face only, so zones
+ *                            are hexagonal tubes around the c-axis
+ *
+ * Zoning styles (mean = core U, rim = rim U, width in µm):
+ *  - 'none'        homogeneous at `mean`
+ *  - 'coreRim'     `rim` within `width` of the surface, `mean` inside
+ *  - 'linear'      linear from `rim` at the surface to `mean` at the centre
+ *  - 'oscillatory' bands `width` thick, alternating `rim` (outermost) and
+ *                  `mean`
+ *
+ * On top of the profile each voxel (default 10 µm) gets an additive deviate
+ * drawn from N(0, sd); concentrations are truncated at zero. With zoning
+ * 'none' this is the original normal-distribution field: each voxel is
+ * N(mean, sd).
  */
-export class NormalUField {
-  constructor(grain, { mean = 10, sd = 2, voxel = 10, rng }) {
+export class UField {
+  constructor(grain, { mean = 10, sd = 2, voxel = 10, rng, zoning = 'none', rim = mean, width = 10, zoneShape = 'concentric' }) {
+    if (!ZONING.includes(zoning)) throw new Error(`unknown zoning '${zoning}'`);
     this.grain = grain;
     this.mean = mean;
     this.sd = sd;
     this.voxel = voxel;
+    this.zoning = zoning;
+    this.rim = rim;
+    this.width = Math.max(1e-6, width);
+    this.zoneShape = zoneShape;
+    // Depth of the grain centre below the zoned faces
+    this.maxDepth = zoneShape === 'radial' ? grain.apothem : Math.min(grain.apothem, grain.length / 2);
     const R = grain.circumradius;
     this.origin = [-R, -R, -grain.length / 2];
     this.dims = [
@@ -100,14 +125,51 @@ export class NormalUField {
       Math.ceil(grain.length / voxel),
     ];
     const n = this.dims[0] * this.dims[1] * this.dims[2];
-    this.values = new Float32Array(n);
-    let max = 0;
+    // Per-voxel additive noise (same random stream as the original field)
+    this.noise = new Float32Array(n);
+    let maxNoise = 0;
     for (let i = 0; i < n; i++) {
-      const v = sd > 0 ? Math.max(0, mean + sd * normal(rng)) : mean;
-      this.values[i] = v;
-      if (v > max) max = v;
+      const v = sd > 0 ? sd * normal(rng) : 0;
+      this.noise[i] = v;
+      if (v > maxNoise) maxNoise = v;
     }
-    this.maxPpm = max;
+    // Concentration at each voxel centre (handy for maps and checks)
+    this.values = new Float32Array(n);
+    for (let k = 0; k < this.dims[2]; k++)
+      for (let j = 0; j < this.dims[1]; j++)
+        for (let i = 0; i < this.dims[0]; i++) this.values[this._index(i, j, k)] = this.ppmAt(this._centre(i, j, k));
+    const pmax = zoning === 'none' ? mean : Math.max(mean, rim);
+    this.maxPpm = Math.max(0, pmax + maxNoise);
+    this.meanPpm = zoning === 'none' ? this._voxelMean() : this._fineMean();
+  }
+
+  /** Depth (µm) below the nearest zoned face; 0 on the surface. */
+  depth(p) {
+    const g = this.grain;
+    let h = 0;
+    for (const [x, y] of HEX_NORMALS) h = Math.max(h, Math.abs(x * p[0] + y * p[1]));
+    let d = g.apothem - h;
+    if (this.zoneShape !== 'radial') d = Math.min(d, g.length / 2 - Math.abs(p[2]));
+    return Math.max(0, d);
+  }
+
+  /** Zoning profile at depth d (µm), without the voxel noise. */
+  profileAt(d) {
+    const { mean, rim, width } = this;
+    switch (this.zoning) {
+      case 'coreRim':
+        return d < width ? rim : mean;
+      case 'linear':
+        return rim + (mean - rim) * Math.min(1, d / this.maxDepth);
+      case 'oscillatory':
+        return Math.floor(d / width) % 2 === 0 ? rim : mean;
+      default:
+        return mean;
+    }
+  }
+
+  /** Mean over voxel centres inside the grain (unzoned field). */
+  _voxelMean() {
     // Mean over voxels whose centres fall inside the grain
     let s = 0;
     let c = 0;
@@ -115,12 +177,37 @@ export class NormalUField {
       for (let j = 0; j < this.dims[1]; j++)
         for (let i = 0; i < this.dims[0]; i++) {
           const p = this._centre(i, j, k);
-          if (grain.contains(p)) {
-            s += this.values[this._index(i, j, k)];
+          if (this.grain.contains(p)) {
+            s += Math.max(0, this.mean + this.noise[this._index(i, j, k)]);
             c++;
           }
         }
-    this.meanPpm = c ? s / c : mean;
+    return c ? s / c : this.mean;
+  }
+
+  /** Volume mean of a zoned field on a sub-voxel grid (zone edges are sharp). */
+  _fineMean() {
+    const g = this.grain;
+    const step = Math.min(this.voxel / 4, this.width / 4, 2);
+    const R = g.circumradius;
+    const nx = Math.ceil((2 * R) / step);
+    const nz = Math.ceil(g.length / step);
+    let s = 0;
+    let c = 0;
+    const p = [0, 0, 0];
+    for (let k = 0; k < nz; k++) {
+      p[2] = -g.length / 2 + (k + 0.5) * (g.length / nz);
+      for (let j = 0; j < nx; j++) {
+        p[1] = -R + (j + 0.5) * ((2 * R) / nx);
+        for (let i = 0; i < nx; i++) {
+          p[0] = -R + (i + 0.5) * ((2 * R) / nx);
+          if (!g.contains(p)) continue;
+          s += this.ppmAt(p);
+          c++;
+        }
+      }
+    }
+    return c ? s / c : this.mean;
   }
 
   _index(i, j, k) {
@@ -132,12 +219,17 @@ export class NormalUField {
     return [this.origin[0] + (i + 0.5) * v, this.origin[1] + (j + 0.5) * v, this.origin[2] + (k + 0.5) * v];
   }
 
-  ppmAt(p) {
+  _voxelAt(p) {
     const v = this.voxel;
     const i = Math.min(this.dims[0] - 1, Math.max(0, Math.floor((p[0] - this.origin[0]) / v)));
     const j = Math.min(this.dims[1] - 1, Math.max(0, Math.floor((p[1] - this.origin[1]) / v)));
     const k = Math.min(this.dims[2] - 1, Math.max(0, Math.floor((p[2] - this.origin[2]) / v)));
-    return this.values[this._index(i, j, k)];
+    return this._index(i, j, k);
+  }
+
+  ppmAt(p) {
+    const base = this.zoning === 'none' ? this.mean : this.profileAt(this.depth(p));
+    return Math.max(0, base + this.noise[this._voxelAt(p)]);
   }
 
   /** Random point with probability proportional to local U (rejection sampling). */
@@ -147,5 +239,12 @@ export class NormalUField {
       const p = this.grain.randomPoint(rng);
       if (rng() * this.maxPpm <= this.ppmAt(p)) return p;
     }
+  }
+}
+
+/** The original unzoned field: each voxel N(mean, sd), truncated at zero. */
+export class NormalUField extends UField {
+  constructor(grain, o) {
+    super(grain, { ...o, zoning: 'none' });
   }
 }

@@ -14,6 +14,7 @@ import {
 import { DURANGO } from './constants.js';
 import { EtchEfficiency, observability } from './etching.js';
 import { MonaziteAnnealer, MONAZITE, densityMonazite } from './monazite.js';
+import { ZirconAnnealer, ZIRCON, ZIRCON_MODELS, densityZircon } from './zircon.js';
 
 export function makeApatite(o) {
   const kinetics = kineticsFromDpar(o.dpar ?? DURANGO.dpar[o.etchant], o.etchant);
@@ -80,6 +81,34 @@ export function makeMonazite(o) {
   };
 }
 
+export function makeZircon(o) {
+  const l0 = o.l0c ?? ZIRCON.l0;
+  const model = ZIRCON_MODELS[o.zirconModel] ?? ZIRCON_MODELS.guenthner2013;
+  const obs = (l) => observability(l, o.minLength, o.collapseLength);
+  return {
+    id: 'zircon',
+    name: 'Zircon',
+    density: ZIRCON.density,
+    rcMin: ZIRCON.rTotal,
+    kinetics: { l0c: l0, l0m: l0, source: model.name },
+    // isotropic tracks: geometry gives ρ ∝ r, so the etch efficiency is the
+    // ratio of Tagami's density relation to r (always ≤ 1)
+    etch: {
+      efficiency: (r) => (r > 0 ? Math.min(1, densityZircon(r) / r) : 0),
+      observability: obs,
+    },
+    annealer: new ZirconAnnealer({ model }),
+    rcFromState: (x) => (x >= ZIRCON.rTotal ? x : 0),
+    trackRc: (r, z) => (r <= 0 ? 0 : Math.max(0, r + z * ZIRCON.reducedSd)),
+    lengthAt: (l) => l, // isotropic
+    relDensity: densityZircon,
+    segmented: () => false,
+    populationLength: null,
+  };
+}
+
 export function makeMineral(o) {
-  return o.mineral === 'monazite' ? makeMonazite(o) : makeApatite(o);
+  if (o.mineral === 'monazite') return makeMonazite(o);
+  if (o.mineral === 'zircon') return makeZircon(o);
+  return makeApatite(o);
 }
