@@ -25,7 +25,7 @@ The plan:
 | Mean length from c-axis projected length | Ketcham et al. (2003) |
 | Length versus angle to c-axis (ellipse plus accelerated length reduction) | Donelick et al. (1999) |
 
-Durango defaults: Dpar = 1.83 µm, which gives rmr0 = 0.826, l0,c = 16.48 µm and l0,m = 16.15 µm.
+Durango defaults: rmr0 = 0.79757 and κ = 0.22127, fitted directly to Durango in Ketcham et al. (2007a) Table 5a. These reproduce the paper's index temperatures (TF,10 = 112.7 °C, TA,10 = 132.6 °C) to within 0.1 °C. Dpar = 1.83 µm sets l0,c = 16.48 µm and l0,m = 16.15 µm. Choosing "From Dpar" uses the generic Dpar conversion instead, which gives rmr0 = 0.826 for Durango and anneals about 10 °C too easily.
 
 Tracks are grouped into cohorts, one per time step. Each step converts a cohort's current reduced length into the equivalent time at the new temperature, adds the step, and re-evaluates. This forward form is what lets a temperature slider drive the model live. It is cross-checked against the classic youngest-first algorithm used by AFTSolve/HeFTy, pyFTracks and Thermochron.jl.
 
@@ -37,6 +37,7 @@ Tracks are grouped into cohorts, one per time step. Each step converts a cohort'
 - **Uranium**: voxels (default 10 µm) each get a concentration drawn from a normal distribution (default 10 ± 2 ppm, truncated at 0). Setting the spread to 0 gives a homogeneous grain. Zoning can be added later as another field type.
 - **Track formation**: in each time step the number of new tracks is Poisson distributed with mean λf · N(238U) · (e^{λt0} − e^{λt1}) / λ. Each track has a U-weighted position, an isotropic direction and joins that step's cohort. `trackScale` lets one simulated track stand for several real ones when counts get large.
 - **Annealing**: each track's length is l(rc · l0,c, θ) from its cohort's rc and its angle θ to c. Tracks are centred on the fission site and clipped where they leave the grain.
+- **Short tracks**: tracks shorter than 2.18 µm are never observed. That is the minimum detectable length used by AFTSolve (Ketcham et al. 2003), the shortest of over 38,000 tracks in Carlson et al. (1999). Between 2.18 and 4 µm a track's chance of still being seen falls steeply (cubically), because highly annealed high-angle tracks break up by segmentation rather than linger as short tracks (Ketcham et al. 1999). Both limits are adjustable in the app.
 - **Etching**: each track gets a fixed random number at birth and is etchable while that number is below an efficiency η(rc). η is set so that the geometric surface density on a prism face matches the Ketcham et al. (2000) length–density curve (`src/physics/etching.js`). Geometry alone already matches the curve to within a few per cent for rc ≥ 0.65, so η stays between 0.94 and 1. Below rc ≈ 0.65 the Donelick high-angle shortening removes more tracks than the empirical curve, and η is capped at 1.
 - **Etchant**: choose 5.5 M or 5.0 M HNO3. A Dpar measured with 5.0 M is converted to the 5.5 M scale (Ketcham et al. 2007a) before the rmr0 and l0 calibrations. Durango is 1.83 µm at 5.5 M and 1.71 µm at 5.0 M, which give the same kinetics.
 - **Scrubbing**: every step's cohort state is stored, so `snapshot(k)` rebuilds the grain exactly as it was at step k.

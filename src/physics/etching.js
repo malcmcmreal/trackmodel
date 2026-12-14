@@ -15,33 +15,74 @@
 // u < η(rc) = ρ_emp(rc) / G(rc). Because η falls as rc falls, a track that
 // stops being etchable never comes back.
 
-import { lengthAtAngle, densityFromRc } from './annealing.js';
+import { lengthAtAngle, densityFromRc, reducedStdDev } from './annealing.js';
 import { RC_TOTAL_ANNEALING } from './constants.js';
 
-const N_THETA = 360;
+const N_THETA = 180;
+// 5-point Gauss–Hermite nodes/weights for averaging over the per-track
+// length deviate z ~ N(0, 1)
+const GH = [
+  [-2.856970013872806, 0.011257411327720691],
+  [-1.355626179974266, 0.2220759220056126],
+  [0, 0.5333333333333333],
+  [1.355626179974266, 0.2220759220056126],
+  [2.856970013872806, 0.011257411327720691],
+];
 
-function weightedLength(lc) {
+/** Default limits on observable track length (µm). */
+export const MIN_OBSERVABLE_LENGTH = 2.18; // shortest of >38,000 confined tracks, Carlson et al. (1999); Ketcham (2000)
+export const COLLAPSE_LENGTH = 4.0; // below this, tracks break up and are rarely revealed
+
+/**
+ * Probability that a track of full length l (µm) is still a continuous,
+ * revealable track: 0 below minLength, 1 above collapseLength, and falling
+ * steeply (cubic) between, so that tracks shrinking below ~4 µm break into
+ * segments and stop etching rather than lingering as short tracks.
+ */
+export function observability(l, minLength = MIN_OBSERVABLE_LENGTH, collapseLength = COLLAPSE_LENGTH) {
+  if (l < minLength) return 0;
+  if (l >= collapseLength || collapseLength <= minLength) return 1;
+  const x = (l - minLength) / (collapseLength - minLength);
+  return x * x * x;
+}
+
+function weightedLength(rc, l0c, obs) {
   let s = 0;
+  const sd = reducedStdDev(rc, true);
   for (let i = 0; i < N_THETA; i++) {
     const th = ((i + 0.5) / N_THETA) * 90; // fold to 0–90°
     const r = (th * Math.PI) / 180;
-    s += lengthAtAngle(lc, th) * Math.sin(r) * Math.sin(r);
+    const w = Math.sin(r) * Math.sin(r);
+    for (const [z, wz] of GH) {
+      const l = lengthAtAngle(Math.max(0, rc + z * sd) * l0c, th);
+      s += wz * w * l * obs(l);
+    }
   }
   return s / N_THETA;
 }
 
 export class EtchEfficiency {
-  constructor(l0c, { step = 0.001 } = {}) {
+  /**
+   * @param {number} l0c
+   * @param {object} o
+   * @param {number} [o.minLength]      µm, tracks shorter than this are never seen
+   * @param {number} [o.collapseLength] µm, tracks shorter than this fade out
+   */
+  constructor(l0c, { step = 0.002, minLength = MIN_OBSERVABLE_LENGTH, collapseLength = COLLAPSE_LENGTH } = {}) {
     this.l0c = l0c;
     this.step = step;
-    this.ref = weightedLength(l0c);
+    this.minLength = minLength;
+    this.collapseLength = collapseLength;
+    const obs = (l) => observability(l, minLength, collapseLength);
+    this.observability = obs;
+    this.ref = weightedLength(1, l0c, obs);
     this.rcMin = RC_TOTAL_ANNEALING;
     const n = Math.round((1 - this.rcMin) / step) + 1;
     this.G = new Float64Array(n);
     this.eta = new Float64Array(n);
     for (let i = 0; i < n; i++) {
       const rc = this.rcMin + i * step;
-      const g = weightedLength(rc * l0c) / this.ref;
+      const g = weightedLength(rc, l0c, obs) / this.ref;
       this.G[i] = g;
       this.eta[i] = g > 0 ? Math.min(1, densityFromRc(rc) / g) : 0;
     }

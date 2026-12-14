@@ -19,6 +19,7 @@ import {
   KETCHAM2007_FC,
   RC_TOTAL_ANNEALING,
   LAMBDA_238_TOTAL,
+  DURANGO,
 } from './constants.js';
 
 const toK = (tc) => tc + 273.15;
@@ -299,16 +300,21 @@ export function presentRmrBackward(steps, model = KETCHAM2007_FC) {
  * @param {object} opts
  * @param {number} [opts.dpar=1.83]  µm (Durango, 5.5 M)
  * @param {'5.5M'|'5.0M'} [opts.etchant='5.5M'] etchant used to measure Dpar
- * @param {number} [opts.rmr0]       overrides the Dpar conversion
+ * @param {'durango'|'dpar'} [opts.kinetics='durango'] fitted Durango rmr0, κ
+ *        (Ketcham et al. 2007a Table 5a) or the Dpar conversion
+ * @param {number} [opts.rmr0]       overrides both
+ * @param {number} [opts.kappa]      defaults to 1.04 − rmr0
  * @param {number} [opts.stdDensityReduction=1] age-standard density reduction
  *        (e.g. 0.893 for zeta-calibrated Durango); 1 gives an absolute age
  */
 export function modelPath(path, opts = {}) {
-  const { dpar = 1.83, etchant = '5.5M', maxDt, maxDT, stdDensityReduction = 1 } = opts;
-  const rmr0 = opts.rmr0 ?? rmr0FromDpar(dpar, etchant);
+  const { dpar = 1.83, etchant = '5.5M', maxDt, maxDT, stdDensityReduction = 1, kinetics = 'durango' } = opts;
+  const durango = kinetics === 'durango' && opts.rmr0 == null;
+  const rmr0 = opts.rmr0 ?? (durango ? DURANGO.rmr0 : rmr0FromDpar(dpar, etchant));
+  const kappa = opts.kappa ?? (durango ? DURANGO.kappa : kappaFromRmr0(rmr0));
   const { l0c, l0m } = initialLengthsFromDpar(dpar, etchant);
   const steps = discretisePath(path, { maxDt, maxDT });
-  const ann = new CohortAnnealer({ rmr0 });
+  const ann = new CohortAnnealer({ rmr0, kappa });
   for (const s of steps) {
     const mid = 0.5 * (s.tStart + s.tEnd);
     ann.step(s.tStart, s.dt, s.T, s.dt * Math.exp(LAMBDA_238_TOTAL * mid));

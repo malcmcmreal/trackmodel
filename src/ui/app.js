@@ -43,6 +43,9 @@ function params() {
     etchant: $('etchant').value,
     dpar: num('dpar'),
     l0c: l0 ? parseFloat(l0) : null,
+    kinetics: $('kinetics-src').value,
+    minLength: Math.max(0, num('minLength') || 0),
+    collapseLength: Math.max(0, num('collapseLength') || 0),
   };
 }
 
@@ -56,9 +59,13 @@ function newSim() {
 function showKinetics() {
   const p = params();
   const k = kineticsFromDpar(p.dpar, p.etchant);
+  if (p.kinetics === 'durango') {
+    k.rmr0 = DURANGO.rmr0;
+    k.kappa = DURANGO.kappa;
+  }
   const l0c = p.l0c ?? k.l0c;
   $('kinetics').innerHTML =
-    `Dpar on 5.5 M scale ${k.dpar55.toFixed(2)} µm<br>` +
+    `Dpar on 5.5 M scale ${k.dpar55.toFixed(2)} µm${p.kinetics === 'durango' ? ' (sets l₀ only)' : ''}<br>` +
     `rmr₀ ${k.rmr0.toFixed(3)}, κ ${k.kappa.toFixed(3)}<br>` +
     `l₀,c ${l0c.toFixed(2)} µm${p.l0c ? ' (your value)' : ' (Carlson et al. 1999)'}`;
 }
@@ -192,7 +199,7 @@ function drawSurface(slice, res) {
   if (res) {
     const by = $('colorBy').value;
     for (const s of res.semis) {
-      const v = by === 'rc' ? (s.rc - 0.55) / 0.45 : s.birth / state.startAge;
+      const v = by === 'rc' ? (s.rc - 0.55) / 0.45 : by === 'len' ? s.length / 17 : s.birth / state.startAge;
       const a = X(s.p);
       const b = X(s.e);
       ctx.strokeStyle = s.inArea ? ramp(v) : 'rgba(150,150,150,0.5)';
@@ -344,11 +351,11 @@ function render() {
 function drawLegend() {
   const el = $('legend');
   const by = $('colorBy').value;
-  const [lo, hi] = by === 'rc' ? ['0.55', '1.0'] : [`${state.startAge} Ma`, '0 Ma'];
+  const [lo, hi] = by === 'rc' ? ['0.55', '1.0'] : by === 'len' ? ['0 µm', '17 µm'] : [`${state.startAge} Ma`, '0 Ma'];
   el.innerHTML = `<span>${lo}</span><canvas width="90" height="8"></canvas><span>${hi}</span>`;
   const c = el.querySelector('canvas').getContext('2d');
   for (let i = 0; i < 90; i++) {
-    c.fillStyle = ramp(by === 'rc' ? i / 89 : 1 - i / 89);
+    c.fillStyle = ramp(by === 'age' ? 1 - i / 89 : i / 89);
     c.fillRect(i, 0, 1, 8);
   }
 }
@@ -485,7 +492,7 @@ $('startAge').onchange = () => {
   state.path = state.path.map((n) => ({ t: (n.t / old) * a, T: n.T }));
   rebuild();
 };
-for (const id of ['width', 'length', 'uMean', 'uSd', 'seed', 'dpar', 'l0c']) $(id).onchange = rebuild;
+for (const id of ['width', 'length', 'uMean', 'uSd', 'seed', 'dpar', 'l0c', 'kinetics-src', 'minLength', 'collapseLength']) $(id).onchange = rebuild;
 let prevEtchant = $('etchant').value;
 $('etchant').onchange = () => {
   // If Dpar is still the Durango value, keep it Durango on the new scale

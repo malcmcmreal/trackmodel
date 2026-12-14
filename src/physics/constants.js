@@ -26,8 +26,15 @@ export const KETCHAM2007_FC = Object.freeze({
 // Durango apatite (Dpar measured with 5.5 M HNO3, 20 s, 21 °C).
 // Carlson et al. (1999), Table 1: Durango (DR) Dpar = 1.83 µm.
 // The 5.0 M value follows from the Ketcham et al. (2007a) conversion.
+// Annealing kinetics fitted directly to Durango (DR+DUR, fanning
+// curvilinear model): Ketcham et al. (2007a) Table 5a, rmr0 = 0.79757,
+// κ = 0.22127. These reproduce the paper's index temperatures
+// (TF,10 = 112.7 °C, TA,10 = 132.6 °C) and are preferred over the generic
+// Dpar conversion, which gives rmr0 = 0.826 and anneals ~10 °C too easily.
 export const DURANGO = Object.freeze({
   name: 'Durango',
+  rmr0: 0.79757,
+  kappa: 0.22127,
   dpar: Object.freeze({ '5.5M': 1.83, '5.0M': (1.83 - 0.2515) / 0.9231 }), // µm
   density: 3.19, // g/cm^3, apatite
 });

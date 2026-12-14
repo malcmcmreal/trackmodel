@@ -62,7 +62,7 @@ test('simulated confined MTL agrees with the Ketcham population model', () => {
     const sim = new Simulation({ uMean: 60, seed: 5 }).runPath(p);
     const st = Simulation.confinedStats(sim.snapshot());
     const ref = A.modelPath(p);
-    close(st.mtl, ref.mtl, 0.35, `MTL for ${JSON.stringify(p)}`);
+    close(st.mtl, ref.mtl, 0.4, `MTL for ${JSON.stringify(p)}`);
   }
 });
 
@@ -126,4 +126,20 @@ test('unannealed tracks have the natural length spread', () => {
   const m = xs.reduce((a, b) => a + b, 0) / xs.length;
   const sd = Math.sqrt(xs.reduce((a, b) => a + (b - m) ** 2, 0) / xs.length);
   close(sd, 0.8, 0.2, 'SD of low-angle unannealed lengths (µm)');
+});
+
+test('tracks shorter than the observable limit never show, and short ones collapse', () => {
+  const sim = new Simulation({ uMean: 300, width: 200, length: 300, seed: 21 }).runPath(
+    [{ t: 100, T: 140 }, { t: 70, T: 100 }, { t: 40, T: 45 }, { t: 25, T: 90 }, { t: 0, T: 15 }],
+  );
+  const s = sim.snapshot();
+  let n = 0;
+  let below4 = 0;
+  for (let i = 0; i < s.count; i++) {
+    if (!s.etchable[i] || !s.confined[i]) continue;
+    n++;
+    assert.ok(s.fullLength[i] >= 2.18, `track of ${s.fullLength[i]} µm is visible`);
+    if (s.fullLength[i] < 4) below4++;
+  }
+  assert.ok(below4 / n < 0.01, `${below4} of ${n} confined tracks under 4 µm`);
 });

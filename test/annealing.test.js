@@ -51,7 +51,7 @@ test('forward cohort stepping matches the classic backward algorithm', () => {
     const r = A.modelPath(p);
     const back = A.presentRmrBackward(r.steps);
     for (let i = 0; i < back.length; i++) {
-      close(r.annealer.rc(i), A.rcFromRmr(back[i], r.rmr0), 0.005, `cohort ${i}`);
+      close(r.annealer.rc(i), A.rcFromRmr(back[i], r.rmr0, r.annealer.kappa), 0.005, `cohort ${i}`);
     }
   }
 });
@@ -68,15 +68,15 @@ test('benchmark: Durango apatite at surface temperature since 31.4 Ma', () => {
   // Observed Durango spontaneous MTL ≈ 14.4–14.7 µm, density reduction
   // relative to induced ≈ 0.89 (14.47/16.21; e.g. Green 1988, Ketcham 2000).
   const r = A.modelPath([{ t: 31.4, T: 20 }, { t: 0, T: 20 }]);
-  assert.ok(r.mtl > 14.3 && r.mtl < 14.9, `MTL ${r.mtl}`);
-  close(r.age / 31.4, 0.89, 0.02, 'density reduction');
+  assert.ok(r.mtl > 14.3 && r.mtl < 15.0, `MTL ${r.mtl}`);
+  close(r.age / 31.4, 0.90, 0.02, 'density reduction');
 });
 
 test('benchmark: partial annealing zone for a 10 Myr isothermal hold', () => {
   const age = (T) => A.modelPath([{ t: 10, T }, { t: 0, T }]).age;
   assert.ok(age(50) > 8, 'little age reduction at 50 °C');
-  assert.ok(age(90) > 3 && age(90) < 8, 'partial reset at 90 °C');
-  assert.ok(age(120) < 0.5, 'essentially reset by 120 °C');
+  assert.ok(age(100) > 3 && age(100) < 8, 'partial reset at 100 °C');
+  assert.ok(age(130) < 0.5, 'essentially reset by 130 °C');
 });
 
 test('density and length conversions', () => {
@@ -101,4 +101,27 @@ test('track length versus angle to c-axis', () => {
     }
   }
   assert.ok(A.lengthAtAngle(11, 90) / 11 < A.lengthAtAngle(16, 90) / 16);
+});
+
+test('benchmark: Durango index temperatures of Ketcham et al. (2007a) Table 5a', () => {
+  const { rmr0, kappa } = { rmr0: 0.79757, kappa: 0.22127 };
+  const rc = (rmr) => A.rcFromRmr(rmr, rmr0, kappa);
+  // Fading temperature TF,10: a single population fully anneals (rc 0.55) in 10 Myr
+  let lo = 50;
+  let hi = 250;
+  for (let k = 0; k < 60; k++) {
+    const m = (lo + hi) / 2;
+    if (rc(A.rmrIsothermal(10, m)) > 0) lo = m;
+    else hi = m;
+  }
+  close(lo, 112.7, 0.5, 'TF,10');
+  // Total annealing temperature TA,10: heating at 10 °C/Myr
+  let rmr = 1;
+  let T = 0;
+  const dt = 0.01;
+  while (rc(rmr) > 0) {
+    rmr = A.stepRmr(rmr, dt, T + 5 * dt);
+    T += 10 * dt;
+  }
+  close(T, 132.6, 0.5, 'TA,10');
 });

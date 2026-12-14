@@ -154,7 +154,9 @@ export class GrainView {
       if (!s.etchable[i]) continue;
       const v = this.colorBy === 'rc'
         ? (s.rc[i] - 0.55) / 0.45
-        : (s.birth[i] - aYoung) / Math.max(1e-9, aOld - aYoung);
+        : this.colorBy === 'len'
+          ? s.fullLength[i] / 17
+          : (s.birth[i] - aYoung) / Math.max(1e-9, aOld - aYoung);
       bins[Math.max(0, Math.min(NBINS - 1, Math.floor(v * NBINS)))].push(i);
     }
     ctx.lineWidth = 1.2;

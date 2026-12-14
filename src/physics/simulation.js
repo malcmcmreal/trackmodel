@@ -42,10 +42,13 @@ const DEFAULTS = {
   uSd: 2, // ppm, voxel-to-voxel spread
   voxel: 10, // µm
   etchant: '5.5M',
-  dpar: null, // µm; null means Durango for the chosen etchant
+  kinetics: 'durango', // 'durango' = fitted Durango rmr0, κ (Ketcham et al. 2007a Table 5a); 'dpar' = from Dpar
+  dpar: null, // µm; null means Durango for the chosen etchant (also sets l0)
   l0c: null, // µm; c-axis projected initial length, null means from Dpar (Carlson et al. 1999)
   seed: 1,
   trackScale: 1, // real tracks represented by each simulated track
+  minLength: 2.18, // µm, shorter tracks are unobservable (Carlson et al. 1999; Ketcham 2000)
+  collapseLength: 4.0, // µm, tracks below this progressively break up and stop etching
 };
 
 export class Simulation {
@@ -57,8 +60,15 @@ export class Simulation {
     this.grain = new HexPrismGrain({ width: o.width, length: o.length });
     this.uField = new NormalUField(this.grain, { mean: o.uMean, sd: o.uSd, voxel: o.voxel, rng: this.rng });
     this.kinetics = kineticsFromDpar(o.dpar, o.etchant);
+    if (o.kinetics === 'durango') {
+      this.kinetics.rmr0 = DURANGO.rmr0;
+      this.kinetics.kappa = DURANGO.kappa;
+      this.kinetics.source = 'Durango fit, Ketcham et al. (2007a) Table 5a';
+    } else {
+      this.kinetics.source = 'Dpar conversion, Ketcham et al. (2007a)';
+    }
     if (o.l0c != null) this.kinetics.l0c = o.l0c;
-    this.etch = new EtchEfficiency(this.kinetics.l0c);
+    this.etch = new EtchEfficiency(this.kinetics.l0c, { minLength: o.minLength, collapseLength: o.collapseLength });
     this.annealer = new CohortAnnealer({ rmr0: this.kinetics.rmr0, kappa: this.kinetics.kappa });
     // 238U atoms in the grain today
     this.u238Atoms = u238AtomsPerUm3(this.uField.meanPpm) * this.grain.volume;
@@ -87,6 +97,7 @@ export class Simulation {
       this.cohort = new Uint32Array(cap);
       this.etchU = new Float32Array(cap);
       this.zLen = new Float32Array(cap);
+      this.collapseU = new Float32Array(cap);
     } else {
       this.centre = copy(this.centre, cap * 3);
       this.dir = copy(this.dir, cap * 3);
@@ -95,6 +106,7 @@ export class Simulation {
       this.cohort = copy(this.cohort, cap);
       this.etchU = copy(this.etchU, cap);
       this.zLen = copy(this.zLen, cap);
+      this.collapseU = copy(this.collapseU, cap);
     }
     this._cap = cap;
   }
@@ -132,11 +144,22 @@ export class Simulation {
       this.cohort[i] = cohort;
       this.etchU[i] = this.rng();
       this.zLen[i] = Math.max(-3, Math.min(3, normal(this.rng)));
+      this.collapseU[i] = this.rng();
     }
     this.steps.push({ tStart, tEnd, dt, T });
     this.rmrHistory.push(Float32Array.from(this.annealer.rmr));
     this.trackCountAtStep.push(this.n);
     return nNew;
+  }
+
+  /**
+   * Whether track i, with cohort reduced length r and full length l, can be
+   * etched and seen: it must pass the rc-dependent etch efficiency and must
+   * not have collapsed. Both use fixed per-track random numbers, and both
+   * probabilities only fall as the track shortens, so a lost track stays lost.
+   */
+  _observable(i, r, l) {
+    return this.etchU[i] < this.etch.efficiency(r) && this.collapseU[i] < this.etch.observability(l);
   }
 
   /** Run a whole t–T path (nodes {t: Ma, T: °C}). */
@@ -183,7 +206,7 @@ export class Simulation {
       const len = Math.max(0, s1 - s0);
       length[i] = len;
       confined[i] = l > 0 && this.clip[i * 2] <= -h && this.clip[i * 2 + 1] >= h ? 1 : 0;
-      etchable[i] = len > 0 && this.etchU[i] < this.etch.efficiency(r) ? 1 : 0;
+      etchable[i] = len > 0 && this._observable(i, r, l) ? 1 : 0;
       for (let a = 0; a < 3; a++) {
         const c0 = this.centre[i * 3 + a];
         const d0 = this.dir[i * 3 + a];
@@ -220,8 +243,9 @@ export class Simulation {
     let s2 = 0;
     for (let i = 0; i < n; i++) {
       const r = rcCohort[this.cohort[i]];
-      if (r <= 0 || this.etchU[i] >= this.etch.efficiency(r)) continue;
+      if (r <= 0) continue;
       const l = lengthAtAngle(trackRc(r, this.zLen[i]) * l0c, this.theta[i]);
+      if (!this._observable(i, r, l)) continue;
       const h = l / 2;
       if (Math.max(-h, this.clip[i * 2]) >= Math.min(h, this.clip[i * 2 + 1])) continue;
       etchable++;
