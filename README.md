@@ -84,7 +84,7 @@ Choose **Monazite** in the app, or pass `mineral: 'monazite'` to `Simulation` (`
 - **Assumptions** (no published monazite calibration exists):
   - Tracks are isotropic, with no c-axis projection.
   - Total annealing is at r = 0.5.
-  - Relative density is ρ = r (isotropic geometry), or optionally ρ = 2(r − 0.5) as in Thermochron.jl.
+  - Relative density is ρ = 2(r − 0.5), which falls to zero at total annealing (as in Thermochron.jl). This gives closure temperatures of about 45–52 °C at 1–10 °C/Myr, consistent with Jones et al.'s under 50 °C. The geometric option ρ = r is kept for comparison, but it puts closure near 100 °C, because tracks still count at half density at the moment they totally anneal.
   - Individual track lengths have a reduced SD of 0.08.
   - Radiation-enhanced (alpha) annealing is not included.
   - The grain is drawn as a prism like apatite.

@@ -52,3 +52,13 @@ test('monazite resets at high temperature', () => {
   assert.equal(sim.statsAt().confined, 0);
   assert.ok(sim.statsAt().age < 0.05);
 });
+
+test('monazite closure temperature is below ~55 °C (Jones et al.: < 50 °C)', () => {
+  const L = Math.log(2) / 4.4683e3;
+  for (const rate of [1, 10]) {
+    const t0 = 200 / rate;
+    const sim = new Simulation({ mineral: 'monazite', uMean: 10 }).runPath([{ t: t0, T: 200 }, { t: 0, T: 0 }], { maxDt: t0 / 2000, maxDT: 0.5 });
+    const tc = sim.statsAt().age * rate;
+    assert.ok(tc > 30 && tc < 55, `TC at ${rate} °C/Myr = ${tc}`);
+  }
+});

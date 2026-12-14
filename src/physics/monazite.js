@@ -13,8 +13,11 @@
 // Assumptions, because monazite lacks apatite's supporting calibrations:
 //   - tracks are isotropic (Jones et al. found anisotropy small and within error)
 //   - r < 0.5 is total annealing (the top of their MPAZ)
-//   - relative density ρ = r for r ≥ 0.5 (isotropic geometry), or optionally the
-//     linear ρ = 2(r − 0.5) placeholder used by Thermochron.jl
+//   - relative density ρ = 2(r − 0.5), falling to zero at total annealing (as in
+//     Thermochron.jl). This gives closure temperatures of ~45–52 °C (1–10 °C/Myr),
+//     consistent with Jones et al.'s < 50 °C. The purely geometric ρ = r is kept as
+//     an option but gives ~100 °C, because tracks then still count at half
+//     density at the moment they totally anneal.
 //   - spread of individual track lengths: reduced SD 0.08 (about 0.85 µm)
 //   - no radiation-enhanced (alpha) annealing
 
@@ -46,7 +49,7 @@ export function equivalentTimeMonazite(r, tempC, m = JONES2021_FA) {
 }
 
 /** Relative track density from reduced length. */
-export function densityMonazite(r, mode = 'geometric') {
+export function densityMonazite(r, mode = 'linear') {
   if (r < MONAZITE.rTotal) return 0;
   if (mode === 'linear') return Math.min(1, 2 * (r - 0.5));
   return Math.min(1, r);

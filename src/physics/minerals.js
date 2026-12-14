@@ -56,7 +56,7 @@ export function makeApatite(o) {
 
 export function makeMonazite(o) {
   const l0 = o.l0c ?? MONAZITE.l0;
-  const mode = o.monaziteDensity ?? 'geometric';
+  const mode = o.monaziteDensity ?? 'linear';
   const relDensity = (r) => densityMonazite(r, mode);
   const obs = (l) => observability(l, o.minLength, o.collapseLength);
   return {

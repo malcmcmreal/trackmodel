@@ -30,7 +30,7 @@ export function trackRc(rc, z) {
 const DEFAULTS = {
   mineral: 'apatite', // 'apatite', 'monazite' or 'zircon'
   zirconModel: 'guenthner2013', // 'guenthner2013' (fanning curvilinear) or 'yamada2007' (parallel curvilinear)
-  monaziteDensity: 'geometric', // monazite ρ(r): 'geometric' (ρ = r) or 'linear' (2(r − 0.5))
+  monaziteDensity: 'linear', // monazite ρ(r): 'linear' (2(r − 0.5), zero at total annealing) or 'geometric' (ρ = r)
   width: 100, // µm, across prism flats
   length: 200, // µm, along c
   uMean: 10, // ppm
