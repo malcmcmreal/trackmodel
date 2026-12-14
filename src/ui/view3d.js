@@ -148,10 +148,26 @@ export class GrainView {
       ctx.stroke();
     }
 
+    // Segmented high-angle tracks: still etch at a surface, but not measurable
+    if (s.segmented) {
+      ctx.strokeStyle = 'rgba(120,120,120,0.55)';
+      ctx.setLineDash([2, 2]);
+      ctx.beginPath();
+      for (let i = 0; i < s.count; i++) {
+        if (!s.etchable[i] || !s.segmented[i]) continue;
+        const p = P(seg[i * 6], seg[i * 6 + 1], seg[i * 6 + 2]);
+        const q = P(seg[i * 6 + 3], seg[i * 6 + 4], seg[i * 6 + 5]);
+        ctx.moveTo(p[0], p[1]);
+        ctx.lineTo(q[0], q[1]);
+      }
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
     const bins = Array.from({ length: NBINS }, () => []);
     const [aOld, aYoung] = this.ageRange;
     for (let i = 0; i < s.count; i++) {
-      if (!s.etchable[i]) continue;
+      if (!s.etchable[i] || (s.segmented && s.segmented[i])) continue;
       const v = this.colorBy === 'rc'
         ? (s.rc[i] - 0.55) / 0.45
         : this.colorBy === 'len'

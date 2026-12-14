@@ -46,6 +46,7 @@ function params() {
     kinetics: $('kinetics-src').value,
     minLength: Math.max(0, num('minLength') || 0),
     collapseLength: Math.max(0, num('collapseLength') || 0),
+    segmentHighAngle: $('segment').checked,
   };
 }
 
@@ -492,7 +493,7 @@ $('startAge').onchange = () => {
   state.path = state.path.map((n) => ({ t: (n.t / old) * a, T: n.T }));
   rebuild();
 };
-for (const id of ['width', 'length', 'uMean', 'uSd', 'seed', 'dpar', 'l0c', 'kinetics-src', 'minLength', 'collapseLength']) $(id).onchange = rebuild;
+for (const id of ['width', 'length', 'uMean', 'uSd', 'seed', 'dpar', 'l0c', 'kinetics-src', 'minLength', 'collapseLength', 'segment']) $(id).onchange = rebuild;
 let prevEtchant = $('etchant').value;
 $('etchant').onchange = () => {
   // If Dpar is still the Durango value, keep it Durango on the new scale

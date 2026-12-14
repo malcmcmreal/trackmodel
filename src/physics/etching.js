@@ -15,7 +15,7 @@
 // u < η(rc) = ρ_emp(rc) / G(rc). Because η falls as rc falls, a track that
 // stops being etchable never comes back.
 
-import { lengthAtAngle, densityFromRc, reducedStdDev } from './annealing.js';
+import { lengthAtAngle, densityFromRc, reducedStdDev, inAlrRegime } from './annealing.js';
 import { RC_TOTAL_ANNEALING } from './constants.js';
 
 const N_THETA = 180;
@@ -46,7 +46,7 @@ export function observability(l, minLength = MIN_OBSERVABLE_LENGTH, collapseLeng
   return x * x * x;
 }
 
-function weightedLength(rc, l0c, obs) {
+function weightedLength(rc, l0c, obs, segment) {
   let s = 0;
   const sd = reducedStdDev(rc, true);
   for (let i = 0; i < N_THETA; i++) {
@@ -54,7 +54,9 @@ function weightedLength(rc, l0c, obs) {
     const r = (th * Math.PI) / 180;
     const w = Math.sin(r) * Math.sin(r);
     for (const [z, wz] of GH) {
-      const l = lengthAtAngle(Math.max(0, rc + z * sd) * l0c, th);
+      const lc = Math.max(0, rc + z * sd) * l0c;
+      if (segment && inAlrRegime(lc, th)) continue;
+      const l = lengthAtAngle(lc, th);
       s += wz * w * l * obs(l);
     }
   }
@@ -67,22 +69,25 @@ export class EtchEfficiency {
    * @param {object} o
    * @param {number} [o.minLength]      µm, tracks shorter than this are never seen
    * @param {number} [o.collapseLength] µm, tracks shorter than this fade out
+   * @param {boolean} [o.segmentHighAngle=false] drop ALR-regime tracks from the surface count too
+   *        (off by default: a segmented track still etches where a segment cuts the surface)
    */
-  constructor(l0c, { step = 0.002, minLength = MIN_OBSERVABLE_LENGTH, collapseLength = COLLAPSE_LENGTH } = {}) {
+  constructor(l0c, { step = 0.002, minLength = MIN_OBSERVABLE_LENGTH, collapseLength = COLLAPSE_LENGTH, segmentHighAngle = false } = {}) {
     this.l0c = l0c;
+    this.segmentHighAngle = segmentHighAngle;
     this.step = step;
     this.minLength = minLength;
     this.collapseLength = collapseLength;
     const obs = (l) => observability(l, minLength, collapseLength);
     this.observability = obs;
-    this.ref = weightedLength(1, l0c, obs);
+    this.ref = weightedLength(1, l0c, obs, segmentHighAngle);
     this.rcMin = RC_TOTAL_ANNEALING;
     const n = Math.round((1 - this.rcMin) / step) + 1;
     this.G = new Float64Array(n);
     this.eta = new Float64Array(n);
     for (let i = 0; i < n; i++) {
       const rc = this.rcMin + i * step;
-      const g = weightedLength(rc, l0c, obs) / this.ref;
+      const g = weightedLength(rc, l0c, obs, segmentHighAngle) / this.ref;
       this.G[i] = g;
       this.eta[i] = g > 0 ? Math.min(1, densityFromRc(rc) / g) : 0;
     }

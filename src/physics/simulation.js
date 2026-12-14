@@ -18,6 +18,7 @@ import {
   rcFromRmr,
   densityFromRc,
   reducedStdDev,
+  inAlrRegime,
 } from './annealing.js';
 import { LAMBDA_238_TOTAL, LAMBDA_238_FISSION, DURANGO, KETCHAM2007_FC } from './constants.js';
 import { HexPrismGrain, NormalUField, u238AtomsPerUm3 } from './grain.js';
@@ -49,6 +50,10 @@ const DEFAULTS = {
   trackScale: 1, // real tracks represented by each simulated track
   minLength: 2.18, // µm, shorter tracks are unobservable (Carlson et al. 1999; Ketcham 2000)
   collapseLength: 4.0, // µm, tracks below this progressively break up and stop etching
+  // High-angle tracks past the Donelick ALR transition are segmented: a
+  // segment still etches where it cuts a polished surface, but the track can
+  // no longer be revealed and measured as a confined track.
+  segmentHighAngle: true,
 };
 
 export class Simulation {
@@ -68,7 +73,10 @@ export class Simulation {
       this.kinetics.source = 'Dpar conversion, Ketcham et al. (2007a)';
     }
     if (o.l0c != null) this.kinetics.l0c = o.l0c;
-    this.etch = new EtchEfficiency(this.kinetics.l0c, { minLength: o.minLength, collapseLength: o.collapseLength });
+    this.etch = new EtchEfficiency(this.kinetics.l0c, {
+      minLength: o.minLength,
+      collapseLength: o.collapseLength,
+    });
     this.annealer = new CohortAnnealer({ rmr0: this.kinetics.rmr0, kappa: this.kinetics.kappa });
     // 238U atoms in the grain today
     this.u238Atoms = u238AtomsPerUm3(this.uField.meanPpm) * this.grain.volume;
@@ -158,6 +166,10 @@ export class Simulation {
    * not have collapsed. Both use fixed per-track random numbers, and both
    * probabilities only fall as the track shortens, so a lost track stays lost.
    */
+  _segmented(i, r) {
+    return this.options.segmentHighAngle && inAlrRegime(trackRc(r, this.zLen[i]) * this.kinetics.l0c, this.theta[i]);
+  }
+
   _observable(i, r, l) {
     return this.etchU[i] < this.etch.efficiency(r) && this.collapseU[i] < this.etch.observability(l);
   }
@@ -193,6 +205,7 @@ export class Simulation {
     const rc = new Float32Array(n);
     const etchable = new Uint8Array(n);
     const confined = new Uint8Array(n);
+    const segmented = new Uint8Array(n);
     const birth = new Float32Array(n);
     for (let i = 0; i < n; i++) {
       const r = rcCohort[this.cohort[i]];
@@ -205,7 +218,8 @@ export class Simulation {
       const s1 = Math.min(h, this.clip[i * 2 + 1]);
       const len = Math.max(0, s1 - s0);
       length[i] = len;
-      confined[i] = l > 0 && this.clip[i * 2] <= -h && this.clip[i * 2 + 1] >= h ? 1 : 0;
+      segmented[i] = r > 0 && this._segmented(i, r) ? 1 : 0;
+      confined[i] = l > 0 && !segmented[i] && this.clip[i * 2] <= -h && this.clip[i * 2 + 1] >= h ? 1 : 0;
       etchable[i] = len > 0 && this._observable(i, r, l) ? 1 : 0;
       for (let a = 0; a < 3; a++) {
         const c0 = this.centre[i * 3 + a];
@@ -215,7 +229,7 @@ export class Simulation {
       }
     }
     const step = this.steps[k];
-    return { k, time: step.tEnd, T: step.T, count: n, seg, length, fullLength, rc, etchable, confined, birth, theta: this.theta.subarray(0, n) };
+    return { k, time: step.tEnd, T: step.T, count: n, seg, length, fullLength, rc, etchable, confined, segmented, birth, theta: this.theta.subarray(0, n) };
   }
 
   /**
@@ -249,7 +263,7 @@ export class Simulation {
       const h = l / 2;
       if (Math.max(-h, this.clip[i * 2]) >= Math.min(h, this.clip[i * 2 + 1])) continue;
       etchable++;
-      if (this.clip[i * 2] <= -h && this.clip[i * 2 + 1] >= h) {
+      if (this.clip[i * 2] <= -h && this.clip[i * 2 + 1] >= h && !this._segmented(i, r)) {
         confined++;
         w += l;
         s1 += l * l;

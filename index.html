@@ -53,6 +53,7 @@
         <label>l₀,c override (µm) <input id="l0c" type="number" placeholder="from Dpar" min="10" max="20" step="0.01" /></label>
         <label>Shortest observable track (µm) <input id="minLength" type="number" value="2.18" min="0" max="8" step="0.01" /></label>
         <label>Tracks collapse below (µm) <input id="collapseLength" type="number" value="4" min="0" max="10" step="0.1" /></label>
+        <label class="check"><input id="segment" type="checkbox" checked /> High-angle tracks segment (Donelick ALR)</label>
         <div id="kinetics" class="help"></div>
       </section>
 
@@ -75,6 +76,7 @@
           <select id="colorBy"><option value="rc">Reduced length</option><option value="age">Age of formation</option><option value="len">Current length</option></select>
         </label>
         <label class="check"><input id="showGhost" type="checkbox" /> Show unetchable tracks</label>
+        <div class="help">Dashed grey: segmented high-angle tracks. They still etch where they cut a polished surface but can't be measured as confined tracks.</div>
       </section>
     </aside>
 

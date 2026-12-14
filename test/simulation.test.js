@@ -143,3 +143,21 @@ test('tracks shorter than the observable limit never show, and short ones collap
   }
   assert.ok(below4 / n < 0.01, `${below4} of ${n} confined tracks under 4 µm`);
 });
+
+test('segmented high-angle tracks leave no separate short group in confined lengths', () => {
+  const sim = new Simulation({ uMean: 500, width: 200, length: 300, seed: 3 }).runPath(
+    [{ t: 100, T: 170 }, { t: 10, T: 170 }, { t: 0, T: 20 }],
+  );
+  const s = sim.snapshot();
+  let n = 0;
+  let short = 0;
+  let seg = 0;
+  for (let i = 0; i < s.count; i++) {
+    if (s.etchable[i] && s.segmented[i]) seg++;
+    if (!s.etchable[i] || !s.confined[i]) continue;
+    n++;
+    if (s.fullLength[i] < 7.5) short++;
+  }
+  assert.ok(seg > 0, 'some tracks segment');
+  assert.ok(short / n < 0.002, `${short} of ${n} confined tracks under 7.5 µm`);
+});

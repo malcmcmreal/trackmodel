@@ -190,6 +190,26 @@ export function lengthAtAngle(lc, thetaDeg) {
   return l;
 }
 
+/**
+ * True when a track at angle θ in a cohort with c-axis length lc lies in the
+ * accelerated-length-reduction regime of Donelick et al. (1999): lc ≤ 12.96 µm,
+ * θ beyond θalr, and the ALR line shorter than the ellipse. Ketcham et al.
+ * (1999) attribute this regime to segmentation, by which high-angle tracks
+ * are lost rather than measured.
+ */
+export function inAlrRegime(lc, thetaDeg) {
+  if (lc <= 0 || lc > 12.96) return false;
+  const thAlr = 0.304 * Math.exp(0.439 * lc);
+  if (thetaDeg <= thAlr) return false;
+  const th = (thetaDeg * Math.PI) / 180;
+  const c = Math.cos(th);
+  const s = Math.sin(th);
+  const la = Math.max(1.632 * lc - 10.879, 1e-6);
+  const lEllipse = 1 / Math.sqrt((c * c) / (lc * lc) + (s * s) / (la * la));
+  const denom = s - c * Math.tan((thAlr * Math.PI) / 180);
+  return denom > 0 && (0.1035 * thAlr - 2.25) / denom < lEllipse;
+}
+
 // ---------------------------------------------------------------------------
 // Time stepping
 
