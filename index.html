@@ -61,6 +61,8 @@
           <label>Length–density relation
             <select id="monaziteDensity"><option value="linear">ρ = 2(r − 0.5), zero at total annealing</option><option value="geometric">ρ = r (geometry only; closure too hot)</option></select>
           </label>
+          <label>Track erasure lifetime τ (Myr) <input id="trackLifetime" type="number" value="0" min="0" max="10000" step="0.5" /></label>
+          <div class="help">Optional, not from Jones et al.: whole tracks vanish at a constant rate 1/τ regardless of length (e.g. ambient or radiation-enhanced healing of point-defect tracks). Long-held grains then give ages near τ with long tracks. 0 = off.</div>
         </div>
         <div id="zircon-only" hidden>
           <label>Annealing model
