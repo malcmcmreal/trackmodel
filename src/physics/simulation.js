@@ -16,11 +16,24 @@ import {
   lengthAtAngle,
   discretisePath,
   rcFromRmr,
+  densityFromRc,
+  reducedStdDev,
 } from './annealing.js';
 import { LAMBDA_238_TOTAL, LAMBDA_238_FISSION, DURANGO, KETCHAM2007_FC } from './constants.js';
 import { HexPrismGrain, NormalUField, u238AtomsPerUm3 } from './grain.js';
 import { EtchEfficiency } from './etching.js';
-import { makeRng, poisson, randomDirection } from './random.js';
+import { makeRng, poisson, randomDirection, normal } from './random.js';
+
+/**
+ * Reduced c-axis length of an individual track: its cohort's rc plus the
+ * track's own fixed deviate z times the c-axis projected length spread of
+ * Ketcham et al. (2003) / Carlson & Donelick. This gives the natural spread
+ * of lengths within a cohort (about 0.8 µm for unannealed tracks).
+ */
+export function trackRc(rc, z) {
+  if (rc <= 0) return 0;
+  return Math.max(0, rc + z * reducedStdDev(rc, true));
+}
 
 const DEFAULTS = {
   width: 100, // µm, across prism flats
@@ -30,6 +43,7 @@ const DEFAULTS = {
   voxel: 10, // µm
   etchant: '5.5M',
   dpar: null, // µm; null means Durango for the chosen etchant
+  l0c: null, // µm; c-axis projected initial length, null means from Dpar (Carlson et al. 1999)
   seed: 1,
   trackScale: 1, // real tracks represented by each simulated track
 };
@@ -43,6 +57,7 @@ export class Simulation {
     this.grain = new HexPrismGrain({ width: o.width, length: o.length });
     this.uField = new NormalUField(this.grain, { mean: o.uMean, sd: o.uSd, voxel: o.voxel, rng: this.rng });
     this.kinetics = kineticsFromDpar(o.dpar, o.etchant);
+    if (o.l0c != null) this.kinetics.l0c = o.l0c;
     this.etch = new EtchEfficiency(this.kinetics.l0c);
     this.annealer = new CohortAnnealer({ rmr0: this.kinetics.rmr0, kappa: this.kinetics.kappa });
     // 238U atoms in the grain today
@@ -71,6 +86,7 @@ export class Simulation {
       this.theta = new Float32Array(cap);
       this.cohort = new Uint32Array(cap);
       this.etchU = new Float32Array(cap);
+      this.zLen = new Float32Array(cap);
     } else {
       this.centre = copy(this.centre, cap * 3);
       this.dir = copy(this.dir, cap * 3);
@@ -78,6 +94,7 @@ export class Simulation {
       this.theta = copy(this.theta, cap);
       this.cohort = copy(this.cohort, cap);
       this.etchU = copy(this.etchU, cap);
+      this.zLen = copy(this.zLen, cap);
     }
     this._cap = cap;
   }
@@ -114,6 +131,7 @@ export class Simulation {
       this.theta[i] = (Math.acos(Math.abs(d[2])) * 180) / Math.PI;
       this.cohort[i] = cohort;
       this.etchU[i] = this.rng();
+      this.zLen[i] = Math.max(-3, Math.min(3, normal(this.rng)));
     }
     this.steps.push({ tStart, tEnd, dt, T });
     this.rmrHistory.push(Float32Array.from(this.annealer.rmr));
@@ -157,14 +175,14 @@ export class Simulation {
       const r = rcCohort[this.cohort[i]];
       rc[i] = r;
       birth[i] = this.steps[this.cohort[i]].tStart;
-      const l = r > 0 ? lengthAtAngle(r * l0c, this.theta[i]) : 0;
+      const l = r > 0 ? lengthAtAngle(trackRc(r, this.zLen[i]) * l0c, this.theta[i]) : 0;
       fullLength[i] = l;
       const h = l / 2;
       const s0 = Math.max(-h, this.clip[i * 2]);
       const s1 = Math.min(h, this.clip[i * 2 + 1]);
       const len = Math.max(0, s1 - s0);
       length[i] = len;
-      confined[i] = l > 0 && s0 === -h && s1 === h ? 1 : 0;
+      confined[i] = l > 0 && this.clip[i * 2] <= -h && this.clip[i * 2 + 1] >= h ? 1 : 0;
       etchable[i] = len > 0 && this.etchU[i] < this.etch.efficiency(r) ? 1 : 0;
       for (let a = 0; a < 3; a++) {
         const c0 = this.centre[i * 3 + a];
@@ -175,6 +193,57 @@ export class Simulation {
     }
     const step = this.steps[k];
     return { k, time: step.tEnd, T: step.T, count: n, seg, length, fullLength, rc, etchable, confined, birth, theta: this.theta.subarray(0, n) };
+  }
+
+  /**
+   * Lightweight summary at the end of step k without building geometry:
+   * track counts, length-weighted confined MTL and SD, and the pooled
+   * Ketcham model age the grain would give if sampled at that moment.
+   */
+  statsAt(k = this.steps.length - 1) {
+    if (k < 0) return null;
+    const n = this.trackCountAtStep[k];
+    const rmr = this.rmrHistory[k];
+    const { rmr0, kappa, l0c } = this.kinetics;
+    const rcCohort = new Float64Array(rmr.length);
+    let ft = 0;
+    const tk = this.steps[k].tEnd;
+    for (let c = 0; c < rmr.length; c++) {
+      rcCohort[c] = rcFromRmr(rmr[c], rmr0, kappa);
+      ft += this.annealer.weight[c] * Math.exp(-LAMBDA_238_TOTAL * tk) * densityFromRc(rcCohort[c]);
+    }
+    const age = Math.log(1 + LAMBDA_238_TOTAL * ft) / LAMBDA_238_TOTAL;
+    let etchable = 0;
+    let confined = 0;
+    let w = 0;
+    let s1 = 0;
+    let s2 = 0;
+    for (let i = 0; i < n; i++) {
+      const r = rcCohort[this.cohort[i]];
+      if (r <= 0 || this.etchU[i] >= this.etch.efficiency(r)) continue;
+      const l = lengthAtAngle(trackRc(r, this.zLen[i]) * l0c, this.theta[i]);
+      const h = l / 2;
+      if (Math.max(-h, this.clip[i * 2]) >= Math.min(h, this.clip[i * 2 + 1])) continue;
+      etchable++;
+      if (this.clip[i * 2] <= -h && this.clip[i * 2 + 1] >= h) {
+        confined++;
+        w += l;
+        s1 += l * l;
+        s2 += l * l * l;
+      }
+    }
+    const mtl = w ? s1 / w : 0;
+    return {
+      k,
+      time: tk,
+      T: this.steps[k].T,
+      tracks: n,
+      etchable,
+      confined,
+      mtl,
+      sd: w ? Math.sqrt(Math.max(0, s2 / w - mtl * mtl)) : 0,
+      age,
+    };
   }
 
   /**

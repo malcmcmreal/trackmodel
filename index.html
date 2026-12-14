@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>trackmodel: apatite fission track forward model</title>
+  <link rel="icon" href="data:," />
+  <link rel="stylesheet" href="src/ui/style.css" />
+</head>
+<body>
+  <header>
+    <h1>trackmodel</h1>
+    <span class="sub">Fission track formation and annealing in a single apatite grain · Ketcham et al. (2007)</span>
+  </header>
+
+  <div class="layout">
+    <aside id="controls">
+      <section>
+        <h2>Thermal history</h2>
+        <div class="seg" role="tablist">
+          <button id="mode-path" class="on">Draw t–T path</button>
+          <button id="mode-slider">Live slider</button>
+        </div>
+        <label>Start age (Ma) <input id="startAge" type="number" value="100" min="1" max="1000" step="1" /></label>
+        <div id="path-help" class="help">Click the t–T plot to add a point, drag to move, double-click to delete.</div>
+        <div id="slider-box" hidden>
+          <label>Temperature <output id="tempOut">20 °C</output>
+            <input id="temp" type="range" min="0" max="200" step="1" value="20" />
+          </label>
+          <label>Speed (Myr per second) <input id="speed" type="number" value="10" min="0.1" max="200" step="0.1" /></label>
+        </div>
+      </section>
+
+      <section>
+        <h2>Grain</h2>
+        <label>Width across flats (µm) <input id="width" type="number" value="100" min="20" max="400" /></label>
+        <label>Length along c (µm) <input id="length" type="number" value="200" min="20" max="800" /></label>
+        <label>U mean (ppm) <input id="uMean" type="number" value="20" min="0" max="1000" step="0.1" /></label>
+        <label>U spread, 1σ (ppm) <input id="uSd" type="number" value="4" min="0" max="500" step="0.1" /></label>
+        <label>Random seed <input id="seed" type="number" value="1" min="1" step="1" /></label>
+      </section>
+
+      <section>
+        <h2>Kinetics and etching</h2>
+        <label>Etchant
+          <select id="etchant"><option value="5.5M">5.5 M HNO₃, 20 s, 21 °C</option><option value="5.0M">5.0 M HNO₃, 20 s, 21 °C</option></select>
+        </label>
+        <label>Dpar (µm) <input id="dpar" type="number" value="1.83" min="0.5" max="6" step="0.01" /></label>
+        <button id="durango" class="small">Reset to Durango</button>
+        <label>l₀,c override (µm) <input id="l0c" type="number" placeholder="from Dpar" min="10" max="20" step="0.01" /></label>
+        <div id="kinetics" class="help"></div>
+      </section>
+
+      <section>
+        <h2>Display</h2>
+        <label>Colour tracks by
+          <select id="colorBy"><option value="rc">Reduced length</option><option value="age">Age of formation</option></select>
+        </label>
+        <label class="check"><input id="showGhost" type="checkbox" /> Show unetchable tracks</label>
+      </section>
+    </aside>
+
+    <main>
+      <div class="panel big">
+        <div class="ptitle">Grain (drag to rotate, scroll to zoom) <span id="legend"></span></div>
+        <canvas id="view3d"></canvas>
+      </div>
+      <div class="panel"><div class="ptitle">t–T path</div><canvas id="tt"></canvas></div>
+      <div class="panel"><div class="ptitle">Confined mean track length through time</div><canvas id="mtl"></canvas></div>
+      <div class="panel"><div class="ptitle">Confined track lengths now</div><canvas id="hist"></canvas></div>
+      <div class="panel readouts" id="readouts"></div>
+    </main>
+  </div>
+
+  <footer>
+    <button id="play" class="play" title="Play / pause">▶</button>
+    <button id="reset" class="small" title="Back to start">⟲</button>
+    <input id="scrub" type="range" min="0" max="0" value="0" step="1" />
+    <span id="timeOut" class="time">—</span>
+  </footer>
+
+  <script type="module" src="src/ui/app.js"></script>
+</body>
+</html>

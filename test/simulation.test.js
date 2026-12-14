@@ -92,3 +92,38 @@ test('etchant choice changes the Dpar scale but not the Durango kinetics', () =>
   close(k50.dpar55, 2.559, 0.001, '5.0 M Dpar on the 5.5 M scale');
   assert.ok(k50.rmr0 < k55.rmr0, 'a larger 5.5 M equivalent Dpar gives a smaller rmr0');
 });
+
+test('statsAt agrees with snapshot-based statistics and the population age', () => {
+  const p = [{ t: 100, T: 120 }, { t: 0, T: 20 }];
+  const sim = new Simulation({ uMean: 30, seed: 4 }).runPath(p);
+  const st = sim.statsAt();
+  const fromSnap = Simulation.confinedStats(sim.snapshot());
+  close(st.mtl, fromSnap.mtl, 1e-4, 'MTL');
+  assert.equal(st.confined, fromSnap.count);
+  close(st.age, A.modelPath(p).age, 1e-3, 'pooled age'); // history stored as float32
+});
+
+test('l0 override is used for track lengths', () => {
+  const run = (l0c) => {
+    const sim = new Simulation({ l0c, uMean: 1000, seed: 9 }).runPath([{ t: 1, T: 0 }, { t: 0, T: 0 }]);
+    const s = sim.snapshot();
+    let sum = 0;
+    let n = 0;
+    for (let i = 0; i < s.count; i++) if (s.theta[i] < 15 && s.fullLength[i] > 0) { sum += s.fullLength[i]; n++; }
+    return { sim, mean: sum / n };
+  };
+  const a = run(17);
+  const b = run(null);
+  assert.equal(a.sim.kinetics.l0c, 17);
+  close(a.mean - b.mean, 17 - b.sim.kinetics.l0c, 0.15, 'low-angle tracks lengthen by the l0 difference');
+});
+
+test('unannealed tracks have the natural length spread', () => {
+  const sim = new Simulation({ uMean: 1000, seed: 12 }).runPath([{ t: 2, T: 0 }, { t: 0, T: 0 }]);
+  const s = sim.snapshot();
+  const xs = [];
+  for (let i = 0; i < s.count; i++) if (s.theta[i] < 25) xs.push(s.fullLength[i]);
+  const m = xs.reduce((a, b) => a + b, 0) / xs.length;
+  const sd = Math.sqrt(xs.reduce((a, b) => a + (b - m) ** 2, 0) / xs.length);
+  close(sd, 0.8, 0.2, 'SD of low-angle unannealed lengths (µm)');
+});
