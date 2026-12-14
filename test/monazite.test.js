@@ -37,7 +37,7 @@ test('monazite equivalent time inverts the isothermal model and stepping is cons
 
 test('monazite grain: track rate, lengths, and slice age', () => {
   const path = [{ t: 20, T: 20 }, { t: 0, T: 20 }];
-  const sim = new Simulation({ mineral: 'monazite', uMean: 1000, uSd: 0, width: 150, length: 150, seed: 4 }).runPath(path);
+  const sim = new Simulation({ mineral: 'monazite', monaziteModel: 'jones2021', uMean: 1000, uSd: 0, width: 150, length: 150, seed: 4 }).runPath(path);
   close(sim.n, sim.expectedFissions(20, 0), 4 * Math.sqrt(sim.n), 'Poisson count');
   const st = Simulation.confinedStats(sim.snapshot());
   // Tracks at 20 °C reach r ≈ 0.76 within ~10 Myr, so MTL ≈ 8 µm
@@ -57,8 +57,17 @@ test('monazite closure temperature is below ~55 °C (Jones et al.: < 50 °C)', (
   const L = Math.log(2) / 4.4683e3;
   for (const rate of [1, 10]) {
     const t0 = 200 / rate;
-    const sim = new Simulation({ mineral: 'monazite', uMean: 10 }).runPath([{ t: t0, T: 200 }, { t: 0, T: 0 }], { maxDt: t0 / 2000, maxDT: 0.5 });
+    const sim = new Simulation({ mineral: 'monazite', monaziteModel: 'jones2021', uMean: 10 }).runPath([{ t: t0, T: 200 }, { t: 0, T: 0 }], { maxDt: t0 / 2000, maxDT: 0.5 });
     const tc = sim.statsAt().age * rate;
     assert.ok(tc > 30 && tc < 55, `TC at ${rate} °C/Myr = ${tc}`);
+  }
+});
+
+test('KTB refit reproduces the KTB borehole mean lengths (Nakajima et al. 2026)', () => {
+  const ktb = [[8.75, 9.56, 0.48], [31.6, 8.74, 0.34], [33.8, 8.99, 0.28], [51.9, 8.12, 0.64], [61.6, 7.43, 0.59], [71.6, 6.62, 0.76], [81.7, 5.5, 0.77]];
+  for (const [T, L, ci] of ktb) {
+    const l = M.rMonazite(50, T, M.KTB2026_FA) * 10.6;
+    assert.ok(Math.abs(l - L) <= ci, `T=${T}: model ${l.toFixed(2)} vs ${L} ± ${ci}`);
+    close(M.equivalentTimeMonazite(l / 10.6, T, M.KTB2026_FA), 50, 1e-6 * 50, `teq T=${T}`);
   }
 });

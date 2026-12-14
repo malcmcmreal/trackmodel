@@ -13,7 +13,7 @@ import {
 } from './annealing.js';
 import { DURANGO } from './constants.js';
 import { EtchEfficiency, observability } from './etching.js';
-import { MonaziteAnnealer, MONAZITE, densityMonazite } from './monazite.js';
+import { MonaziteAnnealer, MONAZITE, MONAZITE_MODELS, densityMonazite } from './monazite.js';
 import { ZirconAnnealer, ZIRCON, ZIRCON_MODELS, densityZircon } from './zircon.js';
 
 export function makeApatite(o) {
@@ -58,20 +58,21 @@ export function makeMonazite(o) {
   const l0 = o.l0c ?? MONAZITE.l0;
   const mode = o.monaziteDensity ?? 'linear';
   const relDensity = (r) => densityMonazite(r, mode);
+  const model = MONAZITE_MODELS[o.monaziteModel ?? 'jones2021'] ?? MONAZITE_MODELS.jones2021;
   const obs = (l) => observability(l, o.minLength, o.collapseLength);
   return {
     id: 'monazite',
     name: 'Monazite',
     density: MONAZITE.density,
     rcMin: MONAZITE.rTotal,
-    kinetics: { l0c: l0, l0m: l0, source: 'Jones et al. (2021), fanning model (Eq. 11)' },
+    kinetics: { l0c: l0, l0m: l0, source: model.name },
     // isotropic tracks: geometry gives ρ ∝ r, so the etch efficiency is the
     // ratio of the chosen density relation to r
     etch: {
       efficiency: (r) => (r > 0 ? Math.min(1, relDensity(r) / r) : 0),
       observability: obs,
     },
-    annealer: new MonaziteAnnealer(),
+    annealer: new MonaziteAnnealer({ model: model.fa }),
     rcFromState: (x) => (x >= MONAZITE.rTotal ? x : 0),
     trackRc: (r, z) => (r <= 0 ? 0 : Math.max(0, r + z * MONAZITE.reducedSd)),
     lengthAt: (l) => l, // isotropic

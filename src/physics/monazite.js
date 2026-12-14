@@ -23,7 +23,27 @@
 
 import { SEC_PER_MYR } from './constants.js';
 
-export const JONES2021_FA = Object.freeze({ C0: 1.374, a: 2.979e-5, b: 1.105e-3 });
+export const JONES2021_FA = Object.freeze({ form: 'linear', C0: 1.374, a: 2.979e-5, b: 1.105e-3 });
+
+// KTB borehole refit (Nakajima et al. 2026, EPSL 690, 120184, Table 1):
+// mean confined lengths of 7 samples held isothermally at ~9–82 °C for
+// 25–100 Myr (50 Myr used; the fit barely changes over 25–100), l0 = 10.6 µm.
+// Fanning form in ln(1 − r), which fits the concave KTB profile (weighted rms
+// 0.14 µm, every sample within its 95% CI; linear r gives 0.33 µm):
+//
+//   ln(1 − r) = C0 + T · (a · ln t + b)
+//
+// a/b is fixed at Jones et al.'s FL2 ratio, so the iso-annealing lines fan
+// from the same point in ln t as their lab model; KTB sets C0 and the scale.
+// Only one geological timescale constrains it, so the time dependence is
+// borrowed from Jones et al. Gives r = 0.95 / 0.5 at −17 / 93 °C for 10 Myr.
+const KTB_B = 1.099952e-2;
+export const KTB2026_FA = Object.freeze({ form: 'log1m', C0: -8.35399, a: (KTB_B * 2.979e-5) / 1.105e-3, b: KTB_B });
+
+export const MONAZITE_MODELS = Object.freeze({
+  jones2021: { name: 'Jones et al. (2021) lab fit, fanning (Eq. 11)', fa: JONES2021_FA },
+  ktb2026: { name: 'KTB borehole refit (Nakajima et al. 2026 lengths)', fa: KTB2026_FA },
+});
 export const MONAZITE = Object.freeze({
   name: 'Monazite',
   l0: 10.6, // µm, unannealed 252Cf track length, Jones et al. (2021)
@@ -37,14 +57,16 @@ const toK = (tc) => tc + 273.15;
 /** Reduced length after an isothermal anneal of tMyr at tempC. */
 export function rMonazite(tMyr, tempC, m = JONES2021_FA) {
   if (!(tMyr > 0)) return 1;
-  const r = m.C0 - toK(tempC) * (m.a * Math.log(tMyr * SEC_PER_MYR) + m.b);
+  const f = toK(tempC) * (m.a * Math.log(tMyr * SEC_PER_MYR) + m.b);
+  const r = m.form === 'log1m' ? 1 - Math.exp(m.C0 + f) : m.C0 - f;
   return Math.max(0, Math.min(1, r));
 }
 
 /** Time (Myr) at tempC that gives reduced length r (inverse of rMonazite). */
 export function equivalentTimeMonazite(r, tempC, m = JONES2021_FA) {
   if (r >= 1) return 0;
-  const lnT = ((m.C0 - r) / toK(tempC) - m.b) / m.a;
+  const f = m.form === 'log1m' ? Math.log(1 - r) - m.C0 : m.C0 - r;
+  const lnT = (f / toK(tempC) - m.b) / m.a;
   return Math.exp(lnT) / SEC_PER_MYR;
 }
 

@@ -50,6 +50,7 @@ function params() {
   const l0 = $('l0c').value.trim();
   return {
     mineral: $('mineral').value,
+    monaziteModel: $('monaziteModel').value,
     monaziteDensity: $('monaziteDensity').value,
     zirconModel: $('zirconModel').value,
     width: num('width'),
@@ -93,7 +94,8 @@ function newSim() {
 function showKinetics() {
   const p = params();
   if (p.mineral === 'monazite') {
-    $('kinetics').innerHTML = `l₀ ${(p.l0c ?? MONAZITE.l0).toFixed(2)} µm${p.l0c ? ' (your value)' : ' (Jones et al. 2021)'}<br>Total annealing at r = 0.5`;
+    const src = p.monaziteModel === 'jones2021' ? 'Jones et al. (2021) lab fit' : 'KTB borehole refit (Nakajima et al. 2026)';
+    $('kinetics').innerHTML = `${src}<br>l₀ ${(p.l0c ?? MONAZITE.l0).toFixed(2)} µm${p.l0c ? ' (your value)' : ' (Jones et al. 2021)'}<br>Total annealing at r = 0.5`;
     return;
   }
   if (p.mineral === 'zircon') {
@@ -674,6 +676,7 @@ $('durango').onclick = () => {
 };
 $('colorBy').onchange = render;
 $('monaziteDensity').onchange = rebuild;
+$('monaziteModel').onchange = rebuild;
 $('zirconModel').onchange = rebuild;
 $('mineral').onchange = () => {
   const m = $('mineral').value;

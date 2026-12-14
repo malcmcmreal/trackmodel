@@ -57,7 +57,10 @@
       <section>
         <h2>Kinetics and etching</h2>
         <div id="monazite-only" hidden>
-          <div class="help">Annealing: Jones et al. (2021) fanning model (Eq. 11), 252Cf tracks etched in 6 M HCl, 90 °C, 75 min. Tracks are treated as isotropic, with no c-axis projection.</div>
+          <div class="help">KTB refit: fanning model in ln(1 − r) fitted to natural confined lengths from the KTB borehole (Nakajima et al. 2026, 9–82 °C held 25–100 Myr), with Jones et al. (2021) time dependence. Jones: lab fit to annealed 252Cf semi-tracks. Tracks are treated as isotropic, with no c-axis projection.</div>
+          <label>Annealing model
+            <select id="monaziteModel"><option value="ktb2026">KTB borehole refit (Nakajima et al. 2026 lengths)</option><option value="jones2021">Jones et al. (2021) lab fit, fanning (Eq. 11)</option></select>
+          </label>
           <label>Length–density relation
             <select id="monaziteDensity"><option value="linear">ρ = 2(r − 0.5), zero at total annealing</option><option value="geometric">ρ = r (geometry only; closure too hot)</option></select>
           </label>
