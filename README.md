@@ -42,7 +42,9 @@ Tracks are grouped into cohorts, one per time step. Each step converts a cohort'
 - **Etching**: each track gets a fixed random number at birth and is etchable while that number is below an efficiency η(rc). η is set so that the geometric surface density on a prism face matches the Ketcham et al. (2000) length–density curve (`src/physics/etching.js`). Geometry alone already matches the curve to within a few per cent for rc ≥ 0.65, so η stays between 0.94 and 1. Below rc ≈ 0.65 the Donelick high-angle shortening removes more tracks than the empirical curve, and η is capped at 1.
 - **Etchant**: choose 5.5 M or 5.0 M HNO3. A Dpar measured with 5.0 M is converted to the 5.5 M scale (Ketcham et al. 2007a) before the rmr0 and l0 calibrations. Durango is 1.83 µm at 5.5 M and 1.71 µm at 5.0 M, which give the same kinetics.
 - **Scrubbing**: every step's cohort state is stored, so `snapshot(k)` rebuilds the grain exactly as it was at step k.
-- **Confined lengths**: `Simulation.confinedStats` takes etchable tracks that lie wholly inside the grain and weights them by length (Laslett et al. 1982). For Durango at 20 °C and for linear cooling from 120 °C it agrees with the Ketcham population MTL to within 0.35 µm.
+- **Confined lengths**: there are two models, chosen with `lengthModel`.
+  - `'ketcham'` (default) draws each confined track's length from Ketcham's mean (non-projected) length for its cohort (Ketcham et al. 2003 conversion), with the matching spread and density weighting. This is how HeFTy and QTQt predict length distributions. It reproduces the population model to within 0.1 µm in MTL and 0.15 µm in SD, including the smooth short tail.
+  - `'geometric'` uses each track's angle to c (Donelick ellipse plus segmentation) with length weighting (Laslett et al. 1982). Its MTL is within about 0.3 µm of the population model, but it has no tail below about 8 µm and an SD about 0.4 µm smaller.
 
 ```js
 import { Simulation } from './src/physics/simulation.js';

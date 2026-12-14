@@ -47,6 +47,7 @@ function params() {
     minLength: Math.max(0, num('minLength') || 0),
     collapseLength: Math.max(0, num('collapseLength') || 0),
     segmentHighAngle: $('segment').checked,
+    lengthModel: $('lengthModel').value,
   };
 }
 
@@ -343,7 +344,7 @@ function render() {
       c.fillRect(x0 + 0.5, h.py(f), x1 - x0 - 1, h.py(0) - h.py(f));
     });
     h.text(`MTL ${st.mtl.toFixed(2)} ± ${st.sd.toFixed(2)} µm`, h.pad.l + 8, h.pad.t + 6);
-    h.text(`n = ${st.count} (length-weighted)`, h.pad.l + 8, h.pad.t + 22, { color: '#6b7078', font: '11px system-ui' });
+    h.text(`n = ${st.count} (${$('lengthModel').value === 'ketcham' ? 'density-weighted, Ketcham' : 'length-weighted, geometric'})`, h.pad.l + 8, h.pad.t + 22, { color: '#6b7078', font: '11px system-ui' });
   }
 
   renderReadouts();
@@ -493,7 +494,7 @@ $('startAge').onchange = () => {
   state.path = state.path.map((n) => ({ t: (n.t / old) * a, T: n.T }));
   rebuild();
 };
-for (const id of ['width', 'length', 'uMean', 'uSd', 'seed', 'dpar', 'l0c', 'kinetics-src', 'minLength', 'collapseLength', 'segment']) $(id).onchange = rebuild;
+for (const id of ['width', 'length', 'uMean', 'uSd', 'seed', 'dpar', 'l0c', 'kinetics-src', 'minLength', 'collapseLength', 'segment', 'lengthModel']) $(id).onchange = rebuild;
 let prevEtchant = $('etchant').value;
 $('etchant').onchange = () => {
   // If Dpar is still the Durango value, keep it Durango on the new scale

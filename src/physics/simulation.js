@@ -19,6 +19,8 @@ import {
   densityFromRc,
   reducedStdDev,
   inAlrRegime,
+  rmFromRc,
+  initialLengthsFromDpar,
 } from './annealing.js';
 import { LAMBDA_238_TOTAL, LAMBDA_238_FISSION, DURANGO, KETCHAM2007_FC } from './constants.js';
 import { HexPrismGrain, NormalUField, u238AtomsPerUm3 } from './grain.js';
@@ -54,6 +56,13 @@ const DEFAULTS = {
   // segment still etches where it cuts a polished surface, but the track can
   // no longer be revealed and measured as a confined track.
   segmentHighAngle: true,
+  // Confined track length model:
+  //  'ketcham'   each track's measurable length is drawn from Ketcham's mean
+  //              (non-projected) length and spread for its cohort, weighted by
+  //              relative density, which is how HeFTy and QTQt predict lengths
+  //  'geometric' length from the track's angle to c (Donelick ellipse,
+  //              segmentation), length-biased (Laslett et al. 1982)
+  lengthModel: 'ketcham',
 };
 
 export class Simulation {
@@ -72,7 +81,11 @@ export class Simulation {
     } else {
       this.kinetics.source = 'Dpar conversion, Ketcham et al. (2007a)';
     }
-    if (o.l0c != null) this.kinetics.l0c = o.l0c;
+    if (o.l0c != null) {
+      // keep the mean-length l0 in proportion to the user's c-axis l0
+      this.kinetics.l0m *= o.l0c / this.kinetics.l0c;
+      this.kinetics.l0c = o.l0c;
+    }
     this.etch = new EtchEfficiency(this.kinetics.l0c, {
       minLength: o.minLength,
       collapseLength: o.collapseLength,
@@ -166,6 +179,24 @@ export class Simulation {
    * not have collapsed. Both use fixed per-track random numbers, and both
    * probabilities only fall as the track shortens, so a lost track stays lost.
    */
+  /**
+   * Confined-track measurement for track i (cohort rc r, geometric length l):
+   * returns [length, weight] or null if it can't be measured. Assumes the
+   * track lies wholly inside the grain.
+   */
+  _confined(i, r, l) {
+    if (r <= 0) return null;
+    if (this.options.lengthModel === 'geometric') {
+      if (!this._observable(i, r, l) || this._segmented(i, r)) return null;
+      return [l, l];
+    }
+    const rm = rmFromRc(r);
+    const lm = Math.max(0, rm + this.zLen[i] * reducedStdDev(rm, false)) * this.kinetics.l0m;
+    if (this.collapseU[i] >= this.etch.observability(lm)) return null;
+    const w = densityFromRc(r);
+    return w > 0 ? [lm, w] : null;
+  }
+
   _segmented(i, r) {
     return this.options.segmentHighAngle && inAlrRegime(trackRc(r, this.zLen[i]) * this.kinetics.l0c, this.theta[i]);
   }
@@ -206,6 +237,8 @@ export class Simulation {
     const etchable = new Uint8Array(n);
     const confined = new Uint8Array(n);
     const segmented = new Uint8Array(n);
+    const confLength = new Float32Array(n);
+    const confWeight = new Float32Array(n);
     const birth = new Float32Array(n);
     for (let i = 0; i < n; i++) {
       const r = rcCohort[this.cohort[i]];
@@ -219,7 +252,13 @@ export class Simulation {
       const len = Math.max(0, s1 - s0);
       length[i] = len;
       segmented[i] = r > 0 && this._segmented(i, r) ? 1 : 0;
-      confined[i] = l > 0 && !segmented[i] && this.clip[i * 2] <= -h && this.clip[i * 2 + 1] >= h ? 1 : 0;
+      const inside = l > 0 && this.clip[i * 2] <= -h && this.clip[i * 2 + 1] >= h;
+      const c = inside ? this._confined(i, r, l) : null;
+      confined[i] = c ? 1 : 0;
+      if (c) {
+        confLength[i] = c[0];
+        confWeight[i] = c[1];
+      }
       etchable[i] = len > 0 && this._observable(i, r, l) ? 1 : 0;
       for (let a = 0; a < 3; a++) {
         const c0 = this.centre[i * 3 + a];
@@ -229,7 +268,7 @@ export class Simulation {
       }
     }
     const step = this.steps[k];
-    return { k, time: step.tEnd, T: step.T, count: n, seg, length, fullLength, rc, etchable, confined, segmented, birth, theta: this.theta.subarray(0, n) };
+    return { k, time: step.tEnd, T: step.T, count: n, seg, length, fullLength, rc, etchable, confined, confLength, confWeight, segmented, birth, theta: this.theta.subarray(0, n) };
   }
 
   /**
@@ -259,16 +298,16 @@ export class Simulation {
       const r = rcCohort[this.cohort[i]];
       if (r <= 0) continue;
       const l = lengthAtAngle(trackRc(r, this.zLen[i]) * l0c, this.theta[i]);
-      if (!this._observable(i, r, l)) continue;
       const h = l / 2;
-      if (Math.max(-h, this.clip[i * 2]) >= Math.min(h, this.clip[i * 2 + 1])) continue;
-      etchable++;
-      if (this.clip[i * 2] <= -h && this.clip[i * 2 + 1] >= h && !this._segmented(i, r)) {
-        confined++;
-        w += l;
-        s1 += l * l;
-        s2 += l * l * l;
-      }
+      const inside = this.clip[i * 2] <= -h && this.clip[i * 2 + 1] >= h;
+      if (this._observable(i, r, l) && Math.max(-h, this.clip[i * 2]) < Math.min(h, this.clip[i * 2 + 1])) etchable++;
+      if (!inside) continue;
+      const c = this._confined(i, r, l);
+      if (!c) continue;
+      confined++;
+      w += c[1];
+      s1 += c[1] * c[0];
+      s2 += c[1] * c[0] * c[0];
     }
     const mtl = w ? s1 / w : 0;
     return {
@@ -285,9 +324,9 @@ export class Simulation {
   }
 
   /**
-   * Confined track length statistics from a snapshot. A confined track is
-   * revealed with probability proportional to its length (Laslett et al.
-   * 1982), so lengths are length-weighted. Only etchable tracks count.
+   * Confined track length statistics from a snapshot, using each confined
+   * track's measured length and weight (see lengthModel): relative density
+   * for the Ketcham model, length (Laslett et al. 1982) for the geometric one.
    */
   static confinedStats(snap, { binWidth = 0.25, maxLength = 20 } = {}) {
     const nb = Math.ceil(maxLength / binWidth);
@@ -297,19 +336,21 @@ export class Simulation {
     let s2 = 0;
     let count = 0;
     for (let i = 0; i < snap.count; i++) {
-      if (!snap.etchable[i] || !snap.confined[i]) continue;
-      const l = snap.fullLength[i];
-      w += l;
-      s += l * l;
-      s2 += l * l * l;
+      if (!snap.confined[i]) continue;
+      const l = snap.confLength[i];
+      const wi = snap.confWeight[i];
+      w += wi;
+      s += wi * l;
+      s2 += wi * l * l;
       count++;
-      hist[Math.min(nb - 1, Math.floor(l / binWidth))] += l;
+      hist[Math.min(nb - 1, Math.floor(l / binWidth))] += wi;
     }
     const mtl = w ? s / w : 0;
     const sd = w ? Math.sqrt(Math.max(0, s2 / w - mtl * mtl)) : 0;
     if (w) for (let b = 0; b < nb; b++) hist[b] /= w;
     return { mtl, sd, count, binWidth, hist: Array.from(hist) };
   }
+
 }
 
 export { KETCHAM2007_FC };
