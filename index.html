@@ -34,7 +34,7 @@
       <section>
         <h2>Grain</h2>
         <label>Mineral
-          <select id="mineral"><option value="apatite">Apatite</option><option value="monazite">Monazite</option></select>
+          <select id="mineral"><option value="apatite">Apatite</option><option value="monazite">Monazite</option><option value="zircon">Zircon</option></select>
         </label>
         <label>Width across flats (µm) <input id="width" type="number" value="100" min="20" max="400" /></label>
         <label>Length along c (µm) <input id="length" type="number" value="200" min="20" max="800" /></label>
@@ -61,6 +61,12 @@
           <label>Length–density relation
             <select id="monaziteDensity"><option value="geometric">ρ = r (isotropic geometry)</option><option value="linear">ρ = 2(r − 0.5) (Thermochron.jl)</option></select>
           </label>
+        </div>
+        <div id="zircon-only" hidden>
+          <label>Annealing model
+            <select id="zirconModel"><option value="guenthner2013">Fanning curvilinear (Guenthner et al. 2013)</option><option value="yamada2007">Parallel curvilinear (Yamada et al. 2007)</option></select>
+          </label>
+          <div class="help">Both are zero-damage fits to the Yamada et al. (2007) annealing data. Track density follows Tagami et al. (1999), ρ = 1.25(r − 0.2). Tracks are treated as isotropic, and radiation damage is not included.</div>
         </div>
         <div id="apatite-only">
         <label>Annealing kinetics

@@ -90,6 +90,23 @@ Choose **Monazite** in the app, or pass `mineral: 'monazite'` to `Simulation` (`
   - The grain is drawn as a prism like apatite.
 - **Consequences**: monazite anneals noticeably even at surface temperatures. At 20 °C, tracks reach r ≈ 0.76 within 10 Myr. Young tracks also survive for a few hundred thousand years at 160 °C.
 
+## Zircon
+
+Choose **Zircon** in the app, or pass `mineral: 'zircon'` to `Simulation` (`src/physics/zircon.js`).
+
+- **Annealing**: two zero-damage fits to the Yamada et al. (2007, Chem. Geol. 236, 75–91) annealing data, chosen with `zirconModel`:
+  - `'guenthner2013'` (default): fanning curvilinear, in the same simplified Box-Cox form as Ketcham et al. (2007) apatite, re-fitted by Guenthner et al. (2013, Am. J. Sci. 313, 145–198). C0 = 6.24534, C1 = −0.11977, C2 = −314.93688, C3 = −14.2868, α = −0.0572069.
+  - `'yamada2007'`: parallel curvilinear, ln(−ln r) = c0 + c1(ln t − b ln(1/T)), with c0 = −63.37 (t in hours), c1 = 0.212 and b = 43.
+  
+  The coefficients match Thermochron.jl. Over 10 Myr, r = 0.95 is reached at 149 °C (147 °C for Yamada) and total annealing at 358 °C (339 °C). The two fits agree to within 0.015 in r at laboratory conditions (1 h at 500–800 °C).
+- **Density**: ρ = 1.25(r − 0.2) (Tagami et al. 1999), so tracks are fully annealed at r = 0.2.
+- **Initial length**: l0 = 11.17 µm (Thermochron.jl default), and you can override it.
+- **Assumptions**:
+  - Tracks are isotropic. Zircon's anisotropic etching and annealing are not modelled.
+  - Kinetics are zero-damage. Radiation damage, which makes zircon anneal at lower temperatures (Rahn et al. 2004), is not included.
+  - Individual track lengths have a reduced SD of 0.07 (about 0.8 µm).
+- **In the app**: choosing zircon switches to a 300 ppm grain and a t–T path through the zircon partial annealing zone. The t–T plot and the temperature slider extend to 500 °C.
+
 ## Using the app
 
 `index.html` and `src/` are plain ES modules with no build step or dependencies. Serve the folder with any static server (for example `python3 -m http.server`) and open it in a browser.

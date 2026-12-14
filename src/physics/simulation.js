@@ -28,7 +28,8 @@ export function trackRc(rc, z) {
 }
 
 const DEFAULTS = {
-  mineral: 'apatite', // 'apatite' or 'monazite'
+  mineral: 'apatite', // 'apatite', 'monazite' or 'zircon'
+  zirconModel: 'guenthner2013', // 'guenthner2013' (fanning curvilinear) or 'yamada2007' (parallel curvilinear)
   monaziteDensity: 'geometric', // monazite ρ(r): 'geometric' (ρ = r) or 'linear' (2(r − 0.5))
   width: 100, // µm, across prism flats
   length: 200, // µm, along c
@@ -65,7 +66,7 @@ export class Simulation {
   constructor(options = {}) {
     const o = { ...DEFAULTS, ...options };
     if (o.dpar == null) o.dpar = DURANGO.dpar[o.etchant];
-    if (o.mineral === 'monazite') o.segmentHighAngle = false;
+    if (o.mineral !== 'apatite') o.segmentHighAngle = false;
     this.options = o;
     this.rng = makeRng(o.seed);
     this.grain = new HexPrismGrain({ width: o.width, length: o.length });

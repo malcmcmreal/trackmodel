@@ -4,6 +4,7 @@ import { Simulation } from '../physics/simulation.js';
 import { DURANGO } from '../physics/constants.js';
 import { kineticsFromDpar } from '../physics/annealing.js';
 import { MONAZITE } from '../physics/monazite.js';
+import { ZIRCON, ZIRCON_MODELS } from '../physics/zircon.js';
 import { Slice } from '../physics/slice.js';
 import { Axes, TTEditor, fitCanvas } from './plots.js';
 import { GrainView, ramp } from './view3d.js';
@@ -12,16 +13,27 @@ const $ = (id) => document.getElementById(id);
 const MAX_TRACKS = 20000; // simulated tracks; above this each one stands for several
 const STEPS_TARGET = 400; // time steps across the whole history
 
+const DEFAULT_PATH = [
+  { t: 100, T: 140 },
+  { t: 70, T: 100 },
+  { t: 40, T: 45 },
+  { t: 25, T: 85 },
+  { t: 0, T: 15 },
+];
+// Zircon anneals at far higher temperatures: a path through the ZPAZ
+const ZIRCON_PATH = [
+  { t: 100, T: 420 },
+  { t: 70, T: 300 },
+  { t: 40, T: 180 },
+  { t: 25, T: 260 },
+  { t: 0, T: 15 },
+];
+const TMAX = { apatite: 200, monazite: 200, zircon: 500 };
+
 const state = {
   mode: 'path',
   startAge: 100,
-  path: [
-    { t: 100, T: 140 },
-    { t: 70, T: 100 },
-    { t: 40, T: 45 },
-    { t: 25, T: 85 },
-    { t: 0, T: 15 },
-  ],
+  path: DEFAULT_PATH.map((n) => ({ ...n })),
   sim: null,
   series: [], // statsAt(k) per step
   k: -1, // displayed step
@@ -38,6 +50,7 @@ function params() {
   return {
     mineral: $('mineral').value,
     monaziteDensity: $('monaziteDensity').value,
+    zirconModel: $('zirconModel').value,
     width: num('width'),
     length: num('length'),
     uMean: Math.max(0, num('uMean')),
@@ -80,6 +93,10 @@ function showKinetics() {
   const p = params();
   if (p.mineral === 'monazite') {
     $('kinetics').innerHTML = `l₀ ${(p.l0c ?? MONAZITE.l0).toFixed(2)} µm${p.l0c ? ' (your value)' : ' (Jones et al. 2021)'}<br>Total annealing at r = 0.5`;
+    return;
+  }
+  if (p.mineral === 'zircon') {
+    $('kinetics').innerHTML = `${ZIRCON_MODELS[p.zirconModel].name}<br>l₀ ${(p.l0c ?? ZIRCON.l0).toFixed(2)} µm${p.l0c ? ' (your value)' : ''}<br>Total annealing at r = 0.2`;
     return;
   }
   const k = kineticsFromDpar(p.dpar, p.etchant);
@@ -320,11 +337,14 @@ function render() {
   view.setGrain(sim.grain);
   view.ageRange = [state.startAge, 0];
   view.rcMin = sim.mineral.rcMin;
-  tt.paz = sim.mineral.id === 'monazite'
+  const mid = sim.mineral.id;
+  tt.paz = mid === 'monazite'
     ? { lo: 0, hi: 143, label: 'MPAZ (10 Myr) from below 0 to ~143 °C' }
-    : { lo: 60, hi: 110, label: 'PAZ ~60–110 °C' };
-  mtlAxes.y0 = sim.mineral.id === 'monazite' ? 3 : 6;
-  mtlAxes.y1 = sim.mineral.id === 'monazite' ? 12 : 17;
+    : mid === 'zircon'
+      ? { lo: 150, hi: 350, label: 'ZPAZ (10 Myr, zero damage) ~150–350 °C' }
+      : { lo: 60, hi: 110, label: 'PAZ ~60–110 °C' };
+  mtlAxes.y0 = mid === 'apatite' ? 6 : 3;
+  mtlAxes.y1 = mid === 'apatite' ? 17 : 12;
   view.colorBy = $('colorBy').value;
   view.showGhost = $('showGhost').checked;
   const snap = k >= 0 ? sim.snapshot(k) : null;
@@ -339,7 +359,7 @@ function render() {
   drawLegend();
 
   // t–T plot
-  tt.setRange(state.startAge);
+  tt.setRange(state.startAge, TMAX[sim.mineral.id] ?? 200);
   tt.editable = state.mode === 'path';
   tt.path = state.path;
   if (state.mode === 'slider') {
@@ -566,23 +586,40 @@ $('durango').onclick = () => {
 };
 $('colorBy').onchange = render;
 $('monaziteDensity').onchange = rebuild;
+$('zirconModel').onchange = rebuild;
 $('mineral').onchange = () => {
-  const mz = $('mineral').value === 'monazite';
+  const m = $('mineral').value;
+  const mz = m === 'monazite';
+  const zr = m === 'zircon';
+  // switch to a path in the right temperature range when entering or leaving zircon
+  const wasZircon = state.sim?.mineral.id === 'zircon';
+  if (zr !== wasZircon) {
+    const base = zr ? ZIRCON_PATH : DEFAULT_PATH;
+    state.path = base.map((n) => ({ t: (n.t / 100) * state.startAge, T: n.T }));
+  }
+  $('temp').max = TMAX[m];
+  if (parseFloat($('temp').value) > TMAX[m]) $('temp').value = TMAX[m];
+  $('tempOut').textContent = `${$('temp').value} °C`;
   $('monazite-only').hidden = !mz;
-  $('apatite-only').hidden = mz;
-  $('apatite-only-2').hidden = mz;
-  $('l0label').textContent = mz ? 'l₀ override (µm)' : 'l₀,c override (µm)';
-  $('l0c').placeholder = mz ? '10.60 (Jones et al.)' : 'from Dpar';
+  $('zircon-only').hidden = !zr;
+  $('apatite-only').hidden = m !== 'apatite';
+  $('apatite-only-2').hidden = m !== 'apatite';
+  $('l0label').textContent = m === 'apatite' ? 'l₀,c override (µm)' : 'l₀ override (µm)';
+  $('l0c').placeholder = mz ? '10.60 (Jones et al.)' : zr ? '11.17' : 'from Dpar';
   $('l0c').value = '';
   const set = (id, v) => ($(id).value = v);
   if (mz) {
     set('uMean', 2000); set('uRim', 8000); set('uSd', 300); set('width', 80); set('length', 120);
+  } else if (zr) {
+    set('uMean', 300); set('uRim', 1000); set('uSd', 50); set('width', 80); set('length', 160);
   } else {
     set('uMean', 20); set('uRim', 80); set('uSd', 4); set('width', 100); set('length', 200);
   }
   $('subtitle').textContent = mz
     ? 'Fission track formation and annealing in a single monazite grain · Jones et al. (2021)'
-    : 'Fission track formation and annealing in a single apatite grain · Ketcham et al. (2007)';
+    : zr
+      ? 'Fission track formation and annealing in a single zircon grain · Yamada et al. (2007), Guenthner et al. (2013)'
+      : 'Fission track formation and annealing in a single apatite grain · Ketcham et al. (2007)';
   rebuild();
 };
 for (const id of ['showSlice', 'sliceAngle', 'sliceOffset', 'sliceMargin']) $(id).oninput = () => !state.playing && render();
