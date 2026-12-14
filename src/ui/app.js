@@ -51,7 +51,6 @@ function params() {
   return {
     mineral: $('mineral').value,
     monaziteDensity: $('monaziteDensity').value,
-    trackLifetime: $('mineral').value === 'monazite' ? Math.max(0, num('trackLifetime') || 0) : 0,
     zirconModel: $('zirconModel').value,
     width: num('width'),
     length: num('length'),
@@ -675,7 +674,6 @@ $('durango').onclick = () => {
 };
 $('colorBy').onchange = render;
 $('monaziteDensity').onchange = rebuild;
-$('trackLifetime').onchange = rebuild;
 $('zirconModel').onchange = rebuild;
 $('mineral').onchange = () => {
   const m = $('mineral').value;

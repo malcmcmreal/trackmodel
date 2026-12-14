@@ -60,9 +60,6 @@ const DEFAULTS = {
   //  'geometric' length from the track's angle to c (Donelick ellipse,
   //              segmentation), length-biased (Laslett et al. 1982)
   lengthModel: 'ketcham',
-  // Whole-track erasure lifetime τ (Myr); 0 = off. Tracks vanish at rate 1/τ
-  // regardless of length (e.g. ambient/radiation-enhanced healing in monazite).
-  trackLifetime: 0,
 };
 
 export class Simulation {
@@ -115,7 +112,6 @@ export class Simulation {
       this.etchU = new Float32Array(cap);
       this.zLen = new Float32Array(cap);
       this.collapseU = new Float32Array(cap);
-      this.fadeU = new Float32Array(cap);
     } else {
       this.centre = copy(this.centre, cap * 3);
       this.dir = copy(this.dir, cap * 3);
@@ -125,7 +121,6 @@ export class Simulation {
       this.etchU = copy(this.etchU, cap);
       this.zLen = copy(this.zLen, cap);
       this.collapseU = copy(this.collapseU, cap);
-      this.fadeU = copy(this.fadeU, cap);
     }
     this._cap = cap;
   }
@@ -164,7 +159,6 @@ export class Simulation {
       this.etchU[i] = this.rng();
       this.zLen[i] = Math.max(-3, Math.min(3, normal(this.rng)));
       this.collapseU[i] = this.rng();
-      this.fadeU[i] = this.rng();
     }
     this.steps.push({ tStart, tEnd, dt, T });
     this.rmrHistory.push(Float32Array.from(this.annealer.rmr));
@@ -205,25 +199,6 @@ export class Simulation {
     return this.mineral.segmented(this.mineral.trackRc(r, this.zLen[i]) * this.kinetics.l0c, this.theta[i]);
   }
 
-  /**
-   * Fraction of each cohort's tracks not yet erased at the end of step k.
-   * Optional whole-track erasure (trackLifetime τ, Myr): every track is
-   * removed at a constant rate 1/τ, independently of its length, so
-   * S = exp(−age/τ). Null when erasure is off.
-   */
-  _survival(k) {
-    const tau = this.options.trackLifetime;
-    if (!(tau > 0)) return null;
-    const tk = this.steps[k].tEnd;
-    const n = this.rmrHistory[k].length;
-    const S = new Float64Array(n);
-    for (let c = 0; c < n; c++) {
-      const st = this.steps[c];
-      S[c] = Math.exp(-Math.max(0, 0.5 * (st.tStart + st.tEnd) - tk) / tau);
-    }
-    return S;
-  }
-
   _observable(i, r, l) {
     return this.etchU[i] < this.etch.efficiency(r) && this.collapseU[i] < this.etch.observability(l);
   }
@@ -251,7 +226,6 @@ export class Simulation {
     const rmr = this.rmrHistory[k];
     const rcCohort = new Float32Array(rmr.length);
     for (let c = 0; c < rmr.length; c++) rcCohort[c] = this.mineral.rcFromState(rmr[c]);
-    const S = this._survival(k);
 
     const seg = new Float32Array(n * 6);
     const length = new Float32Array(n);
@@ -264,7 +238,7 @@ export class Simulation {
     const confWeight = new Float32Array(n);
     const birth = new Float32Array(n);
     for (let i = 0; i < n; i++) {
-      const r = S && this.fadeU[i] >= S[this.cohort[i]] ? 0 : rcCohort[this.cohort[i]];
+      const r = rcCohort[this.cohort[i]];
       rc[i] = r;
       birth[i] = this.steps[this.cohort[i]].tStart;
       const l = this._length(i, r);
@@ -306,10 +280,9 @@ export class Simulation {
     const rcCohort = new Float64Array(rmr.length);
     let ft = 0;
     const tk = this.steps[k].tEnd;
-    const S = this._survival(k);
     for (let c = 0; c < rmr.length; c++) {
       rcCohort[c] = this.mineral.rcFromState(rmr[c]);
-      ft += this.annealer.weight[c] * Math.exp(-LAMBDA_238_TOTAL * tk) * this.mineral.relDensity(rcCohort[c]) * (S ? S[c] : 1);
+      ft += this.annealer.weight[c] * Math.exp(-LAMBDA_238_TOTAL * tk) * this.mineral.relDensity(rcCohort[c]);
     }
     const age = Math.log(1 + LAMBDA_238_TOTAL * ft) / LAMBDA_238_TOTAL;
     let etchable = 0;
@@ -318,7 +291,6 @@ export class Simulation {
     let s1 = 0;
     let s2 = 0;
     for (let i = 0; i < n; i++) {
-      if (S && this.fadeU[i] >= S[this.cohort[i]]) continue;
       const r = rcCohort[this.cohort[i]];
       if (r <= 0) continue;
       const l = this._length(i, r);
