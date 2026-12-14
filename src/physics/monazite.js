@@ -1,0 +1,87 @@
+// Monazite fission-track annealing following Jones et al. (2021),
+// "Thermal annealing of implanted 252Cf fission tracks in monazite",
+// Geochronology 3, 89–102, doi:10.5194/gchron-3-89-2021.
+//
+// Their preferred fanning model with T0 = ∞ (Eq. 11) is linear in r:
+//
+//   r = C0 − T · (a · ln t + b),   t in seconds, T in kelvin
+//
+// with C0 = 1.374, a = 2.979e-5 and b = 1.105e-3. These coefficients
+// reproduce the paper's monazite partial annealing zone (MPAZ) limits
+// (r = 0.95 and r = 0.5 for 1 and 10 Myr, Table 4).
+//
+// Assumptions, because monazite lacks apatite's supporting calibrations:
+//   - tracks are isotropic (Jones et al. found anisotropy small and within error)
+//   - r < 0.5 is total annealing (the top of their MPAZ)
+//   - relative density ρ = r for r ≥ 0.5 (isotropic geometry), or optionally the
+//     linear ρ = 2(r − 0.5) placeholder used by Thermochron.jl
+//   - spread of individual track lengths: reduced SD 0.08 (about 0.85 µm)
+//   - no radiation-enhanced (alpha) annealing
+
+import { SEC_PER_MYR } from './constants.js';
+
+export const JONES2021_FA = Object.freeze({ C0: 1.374, a: 2.979e-5, b: 1.105e-3 });
+export const MONAZITE = Object.freeze({
+  name: 'Monazite',
+  l0: 10.6, // µm, unannealed 252Cf track length, Jones et al. (2021)
+  density: 5.15, // g/cm^3
+  rTotal: 0.5, // reduced length at total annealing (top of the MPAZ)
+  reducedSd: 0.08, // assumed spread of individual track lengths
+});
+
+const toK = (tc) => tc + 273.15;
+
+/** Reduced length after an isothermal anneal of tMyr at tempC. */
+export function rMonazite(tMyr, tempC, m = JONES2021_FA) {
+  if (!(tMyr > 0)) return 1;
+  const r = m.C0 - toK(tempC) * (m.a * Math.log(tMyr * SEC_PER_MYR) + m.b);
+  return Math.max(0, Math.min(1, r));
+}
+
+/** Time (Myr) at tempC that gives reduced length r (inverse of rMonazite). */
+export function equivalentTimeMonazite(r, tempC, m = JONES2021_FA) {
+  if (r >= 1) return 0;
+  const lnT = ((m.C0 - r) / toK(tempC) - m.b) / m.a;
+  return Math.exp(lnT) / SEC_PER_MYR;
+}
+
+/** Relative track density from reduced length. */
+export function densityMonazite(r, mode = 'geometric') {
+  if (r < MONAZITE.rTotal) return 0;
+  if (mode === 'linear') return Math.min(1, 2 * (r - 0.5));
+  return Math.min(1, r);
+}
+
+/** Forward cohort annealer with the same interface as CohortAnnealer. */
+export class MonaziteAnnealer {
+  constructor({ model = JONES2021_FA } = {}) {
+    this.model = model;
+    this.birth = [];
+    this.weight = [];
+    this.rmr = []; // reduced length r of each cohort (named for interface parity)
+    this.time = null;
+  }
+
+  step(tStart, dt, tempC, weight = dt) {
+    for (let i = 0; i < this.rmr.length; i++) {
+      const r = this.rmr[i];
+      if (r >= MONAZITE.rTotal) this.rmr[i] = rMonazite(equivalentTimeMonazite(r, tempC, this.model) + dt, tempC, this.model);
+    }
+    this.birth.push(tStart);
+    this.weight.push(weight);
+    this.rmr.push(rMonazite(dt, tempC, this.model));
+    this.time = tStart - dt;
+  }
+
+  rcFromState(r) {
+    return r >= MONAZITE.rTotal ? r : 0;
+  }
+
+  rc(i) {
+    return this.rcFromState(this.rmr[i]);
+  }
+
+  get length() {
+    return this.rmr.length;
+  }
+}

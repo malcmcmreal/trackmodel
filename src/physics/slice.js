@@ -99,9 +99,13 @@ export class Slice {
     return true;
   }
 
-  /** Mean projected unannealed length E[l0(θ)·|n·d|] for this orientation, µm. */
-  geometricFactor(l0c) {
-    if (this._q && this._q.l0c === l0c) return this._q.value;
+  /**
+   * Mean projected unannealed length E[l0(θ)·|n·d|] for this orientation, µm.
+   * `lengthAt(lc, θ)` gives track length versus angle (apatite: Donelick
+   * ellipse; isotropic minerals: lc).
+   */
+  geometricFactor(l0c, lengthAt = lengthAtAngle) {
+    if (this._q && this._q.l0c === l0c && this._q.lengthAt === lengthAt) return this._q.value;
     const nTh = 180;
     const nPh = 72;
     let s = 0;
@@ -109,7 +113,7 @@ export class Slice {
     for (let i = 0; i < nTh; i++) {
       const th = ((i + 0.5) / nTh) * Math.PI; // angle to c
       const st = Math.sin(th);
-      const l = lengthAtAngle(l0c, (Math.min(th, Math.PI - th) * 180) / Math.PI);
+      const l = lengthAt(l0c, (Math.min(th, Math.PI - th) * 180) / Math.PI);
       for (let j = 0; j < nPh; j++) {
         const ph = ((j + 0.5) / nPh) * 2 * Math.PI;
         const d = [st * Math.cos(ph), st * Math.sin(ph), Math.cos(th)];
@@ -117,7 +121,7 @@ export class Slice {
         w += st;
       }
     }
-    this._q = { l0c, value: s / w };
+    this._q = { l0c, lengthAt, value: s / w };
     return this._q.value;
   }
 
@@ -179,8 +183,8 @@ export class Slice {
     const areaUm2 = this.area;
     const rhoUm2 = areaUm2 > 0 ? (counted * scale) / areaUm2 : 0;
     const uPpm = this.meanU(sim.uField);
-    const n238 = u238AtomsPerUm3(uPpm);
-    const Q = this.geometricFactor(sim.kinetics.l0c);
+    const n238 = u238AtomsPerUm3(uPpm, sim.mineral.density);
+    const Q = this.geometricFactor(sim.kinetics.l0c, sim.mineral.lengthAt);
     const L = LAMBDA_238_TOTAL;
     const x = (L * rhoUm2) / (LAMBDA_238_FISSION * n238 * Q);
     const age = n238 > 0 ? Math.log(1 + x) / L : NaN;

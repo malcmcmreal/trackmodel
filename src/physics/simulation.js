@@ -10,21 +10,10 @@
 // The full annealing history is stored so any earlier step can be
 // reconstructed when scrubbing back in time.
 
-import {
-  CohortAnnealer,
-  kineticsFromDpar,
-  lengthAtAngle,
-  discretisePath,
-  rcFromRmr,
-  densityFromRc,
-  reducedStdDev,
-  inAlrRegime,
-  rmFromRc,
-  initialLengthsFromDpar,
-} from './annealing.js';
+import { discretisePath, reducedStdDev } from './annealing.js';
 import { LAMBDA_238_TOTAL, LAMBDA_238_FISSION, DURANGO, KETCHAM2007_FC } from './constants.js';
 import { HexPrismGrain, NormalUField, u238AtomsPerUm3 } from './grain.js';
-import { EtchEfficiency } from './etching.js';
+import { makeMineral } from './minerals.js';
 import { makeRng, poisson, randomDirection, normal } from './random.js';
 
 /**
@@ -39,6 +28,8 @@ export function trackRc(rc, z) {
 }
 
 const DEFAULTS = {
+  mineral: 'apatite', // 'apatite' or 'monazite'
+  monaziteDensity: 'geometric', // monazite ρ(r): 'geometric' (ρ = r) or 'linear' (2(r − 0.5))
   width: 100, // µm, across prism flats
   length: 200, // µm, along c
   uMean: 10, // ppm
@@ -69,30 +60,17 @@ export class Simulation {
   constructor(options = {}) {
     const o = { ...DEFAULTS, ...options };
     if (o.dpar == null) o.dpar = DURANGO.dpar[o.etchant];
+    if (o.mineral === 'monazite') o.segmentHighAngle = false;
     this.options = o;
     this.rng = makeRng(o.seed);
     this.grain = new HexPrismGrain({ width: o.width, length: o.length });
     this.uField = new NormalUField(this.grain, { mean: o.uMean, sd: o.uSd, voxel: o.voxel, rng: this.rng });
-    this.kinetics = kineticsFromDpar(o.dpar, o.etchant);
-    if (o.kinetics === 'durango') {
-      this.kinetics.rmr0 = DURANGO.rmr0;
-      this.kinetics.kappa = DURANGO.kappa;
-      this.kinetics.source = 'Durango fit, Ketcham et al. (2007a) Table 5a';
-    } else {
-      this.kinetics.source = 'Dpar conversion, Ketcham et al. (2007a)';
-    }
-    if (o.l0c != null) {
-      // keep the mean-length l0 in proportion to the user's c-axis l0
-      this.kinetics.l0m *= o.l0c / this.kinetics.l0c;
-      this.kinetics.l0c = o.l0c;
-    }
-    this.etch = new EtchEfficiency(this.kinetics.l0c, {
-      minLength: o.minLength,
-      collapseLength: o.collapseLength,
-    });
-    this.annealer = new CohortAnnealer({ rmr0: this.kinetics.rmr0, kappa: this.kinetics.kappa });
+    this.mineral = makeMineral(o);
+    this.kinetics = this.mineral.kinetics;
+    this.etch = this.mineral.etch;
+    this.annealer = this.mineral.annealer;
     // 238U atoms in the grain today
-    this.u238Atoms = u238AtomsPerUm3(this.uField.meanPpm) * this.grain.volume;
+    this.u238Atoms = u238AtomsPerUm3(this.uField.meanPpm, this.mineral.density) * this.grain.volume;
 
     this.steps = []; // {tStart, tEnd, dt, T}
     this.rmrHistory = []; // rmrHistory[k][i]: cohort i's rmr at end of step k
@@ -186,19 +164,24 @@ export class Simulation {
    */
   _confined(i, r, l) {
     if (r <= 0) return null;
-    if (this.options.lengthModel === 'geometric') {
+    const pop = this.mineral.populationLength;
+    if (!pop) {
       if (!this._observable(i, r, l) || this._segmented(i, r)) return null;
       return [l, l];
     }
-    const rm = rmFromRc(r);
-    const lm = Math.max(0, rm + this.zLen[i] * reducedStdDev(rm, false)) * this.kinetics.l0m;
+    const lm = pop(r, this.zLen[i]);
     if (this.collapseU[i] >= this.etch.observability(lm)) return null;
-    const w = densityFromRc(r);
+    const w = this.mineral.relDensity(r);
     return w > 0 ? [lm, w] : null;
   }
 
+  /** Current full (unclipped) length of track i for cohort reduced length r. */
+  _length(i, r) {
+    return r > 0 ? this.mineral.lengthAt(this.mineral.trackRc(r, this.zLen[i]) * this.kinetics.l0c, this.theta[i]) : 0;
+  }
+
   _segmented(i, r) {
-    return this.options.segmentHighAngle && inAlrRegime(trackRc(r, this.zLen[i]) * this.kinetics.l0c, this.theta[i]);
+    return this.mineral.segmented(this.mineral.trackRc(r, this.zLen[i]) * this.kinetics.l0c, this.theta[i]);
   }
 
   _observable(i, r, l) {
@@ -226,9 +209,8 @@ export class Simulation {
     if (k < 0) return { time: null, T: null, count: 0 };
     const n = this.trackCountAtStep[k];
     const rmr = this.rmrHistory[k];
-    const { rmr0, kappa, l0c } = this.kinetics;
     const rcCohort = new Float32Array(rmr.length);
-    for (let c = 0; c < rmr.length; c++) rcCohort[c] = rcFromRmr(rmr[c], rmr0, kappa);
+    for (let c = 0; c < rmr.length; c++) rcCohort[c] = this.mineral.rcFromState(rmr[c]);
 
     const seg = new Float32Array(n * 6);
     const length = new Float32Array(n);
@@ -244,7 +226,7 @@ export class Simulation {
       const r = rcCohort[this.cohort[i]];
       rc[i] = r;
       birth[i] = this.steps[this.cohort[i]].tStart;
-      const l = r > 0 ? lengthAtAngle(trackRc(r, this.zLen[i]) * l0c, this.theta[i]) : 0;
+      const l = this._length(i, r);
       fullLength[i] = l;
       const h = l / 2;
       const s0 = Math.max(-h, this.clip[i * 2]);
@@ -280,13 +262,12 @@ export class Simulation {
     if (k < 0) return null;
     const n = this.trackCountAtStep[k];
     const rmr = this.rmrHistory[k];
-    const { rmr0, kappa, l0c } = this.kinetics;
     const rcCohort = new Float64Array(rmr.length);
     let ft = 0;
     const tk = this.steps[k].tEnd;
     for (let c = 0; c < rmr.length; c++) {
-      rcCohort[c] = rcFromRmr(rmr[c], rmr0, kappa);
-      ft += this.annealer.weight[c] * Math.exp(-LAMBDA_238_TOTAL * tk) * densityFromRc(rcCohort[c]);
+      rcCohort[c] = this.mineral.rcFromState(rmr[c]);
+      ft += this.annealer.weight[c] * Math.exp(-LAMBDA_238_TOTAL * tk) * this.mineral.relDensity(rcCohort[c]);
     }
     const age = Math.log(1 + LAMBDA_238_TOTAL * ft) / LAMBDA_238_TOTAL;
     let etchable = 0;
@@ -297,7 +278,7 @@ export class Simulation {
     for (let i = 0; i < n; i++) {
       const r = rcCohort[this.cohort[i]];
       if (r <= 0) continue;
-      const l = lengthAtAngle(trackRc(r, this.zLen[i]) * l0c, this.theta[i]);
+      const l = this._length(i, r);
       const h = l / 2;
       const inside = this.clip[i * 2] <= -h && this.clip[i * 2 + 1] >= h;
       if (this._observable(i, r, l) && Math.max(-h, this.clip[i * 2]) < Math.min(h, this.clip[i * 2 + 1])) etchable++;

@@ -276,10 +276,11 @@ export class TTEditor {
     a.drawFrame();
     a.clip();
     const c = a.ctx;
-    // shade the apatite partial annealing zone for orientation
+    // shade the partial annealing zone for orientation
+    const paz = this.paz || { lo: 60, hi: 110, label: 'PAZ ~60–110 °C' };
     c.fillStyle = 'rgba(208,88,44,0.07)';
-    c.fillRect(a.px(a.x0), a.py(60), a.px(0) - a.px(a.x0), a.py(110) - a.py(60));
-    a.text('PAZ ~60–110 °C', a.px(a.x0) + 6, a.py(60) + 3, { color: 'rgba(208,88,44,0.6)', font: '11px system-ui' });
+    c.fillRect(a.px(a.x0), a.py(paz.lo), a.px(0) - a.px(a.x0), a.py(paz.hi) - a.py(paz.lo));
+    a.text(paz.label, a.px(a.x0) + 6, a.py(paz.lo) + 3, { color: 'rgba(208,88,44,0.6)', font: '11px system-ui' });
     if (this.history && this.history.t.length) {
       a.line(this.history.t, this.history.T, { color: '#2a6fdb', width: 2 });
     }

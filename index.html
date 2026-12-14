@@ -10,7 +10,7 @@
 <body>
   <header>
     <h1>trackmodel</h1>
-    <span class="sub">Fission track formation and annealing in a single apatite grain · Ketcham et al. (2007)</span>
+    <span class="sub" id="subtitle">Fission track formation and annealing in a single apatite grain · Ketcham et al. (2007)</span>
   </header>
 
   <div class="layout">
@@ -33,15 +33,25 @@
 
       <section>
         <h2>Grain</h2>
+        <label>Mineral
+          <select id="mineral"><option value="apatite">Apatite</option><option value="monazite">Monazite</option></select>
+        </label>
         <label>Width across flats (µm) <input id="width" type="number" value="100" min="20" max="400" /></label>
         <label>Length along c (µm) <input id="length" type="number" value="200" min="20" max="800" /></label>
-        <label>U mean (ppm) <input id="uMean" type="number" value="20" min="0" max="1000" step="0.1" /></label>
-        <label>U spread, 1σ (ppm) <input id="uSd" type="number" value="4" min="0" max="500" step="0.1" /></label>
+        <label>U mean (ppm) <input id="uMean" type="number" value="20" min="0" max="20000" step="0.1" /></label>
+        <label>U spread, 1σ (ppm) <input id="uSd" type="number" value="4" min="0" max="10000" step="0.1" /></label>
         <label>Random seed <input id="seed" type="number" value="1" min="1" step="1" /></label>
       </section>
 
       <section>
         <h2>Kinetics and etching</h2>
+        <div id="monazite-only" hidden>
+          <div class="help">Annealing: Jones et al. (2021) fanning model (Eq. 11), 252Cf tracks etched in 6 M HCl, 90 °C, 75 min. Tracks are treated as isotropic, with no c-axis projection.</div>
+          <label>Length–density relation
+            <select id="monaziteDensity"><option value="geometric">ρ = r (isotropic geometry)</option><option value="linear">ρ = 2(r − 0.5) (Thermochron.jl)</option></select>
+          </label>
+        </div>
+        <div id="apatite-only">
         <label>Annealing kinetics
           <select id="kinetics-src"><option value="durango">Durango, fitted (Ketcham et al. 2007, Table 5a)</option><option value="dpar">From Dpar (Ketcham et al. 2007, Fig. 6b)</option></select>
         </label>
@@ -50,13 +60,16 @@
         </label>
         <label>Dpar (µm) <input id="dpar" type="number" value="1.83" min="0.5" max="6" step="0.01" /></label>
         <button id="durango" class="small">Reset to Durango</button>
-        <label>l₀,c override (µm) <input id="l0c" type="number" placeholder="from Dpar" min="10" max="20" step="0.01" /></label>
+        </div>
+        <label><span id="l0label">l₀,c override (µm)</span> <input id="l0c" type="number" placeholder="from Dpar" min="5" max="20" step="0.01" /></label>
         <label>Shortest observable track (µm) <input id="minLength" type="number" value="2.18" min="0" max="8" step="0.01" /></label>
         <label>Tracks collapse below (µm) <input id="collapseLength" type="number" value="4" min="0" max="10" step="0.1" /></label>
+        <div id="apatite-only-2">
         <label>Confined length model
           <select id="lengthModel"><option value="ketcham">Ketcham population (as HeFTy / QTQt)</option><option value="geometric">Geometric (angle to c, Donelick)</option></select>
         </label>
         <label class="check"><input id="segment" type="checkbox" checked /> High-angle tracks segment (Donelick ALR)</label>
+        </div>
         <div id="kinetics" class="help"></div>
       </section>
 

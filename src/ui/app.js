@@ -3,6 +3,7 @@
 import { Simulation } from '../physics/simulation.js';
 import { DURANGO } from '../physics/constants.js';
 import { kineticsFromDpar } from '../physics/annealing.js';
+import { MONAZITE } from '../physics/monazite.js';
 import { Slice } from '../physics/slice.js';
 import { Axes, TTEditor, fitCanvas } from './plots.js';
 import { GrainView, ramp } from './view3d.js';
@@ -35,6 +36,8 @@ function params() {
   const num = (id) => parseFloat($(id).value);
   const l0 = $('l0c').value.trim();
   return {
+    mineral: $('mineral').value,
+    monaziteDensity: $('monaziteDensity').value,
     width: num('width'),
     length: num('length'),
     uMean: Math.max(0, num('uMean')),
@@ -60,6 +63,10 @@ function newSim() {
 
 function showKinetics() {
   const p = params();
+  if (p.mineral === 'monazite') {
+    $('kinetics').innerHTML = `l₀ ${(p.l0c ?? MONAZITE.l0).toFixed(2)} µm${p.l0c ? ' (your value)' : ' (Jones et al. 2021)'}<br>Total annealing at r = 0.5`;
+    return;
+  }
   const k = kineticsFromDpar(p.dpar, p.etchant);
   if (p.kinetics === 'durango') {
     k.rmr0 = DURANGO.rmr0;
@@ -201,7 +208,8 @@ function drawSurface(slice, res) {
   if (res) {
     const by = $('colorBy').value;
     for (const s of res.semis) {
-      const v = by === 'rc' ? (s.rc - 0.55) / 0.45 : by === 'len' ? s.length / 17 : s.birth / state.startAge;
+      const rcMin = state.sim.mineral.rcMin;
+      const v = by === 'rc' ? (s.rc - rcMin) / (1 - rcMin) : by === 'len' ? s.length / 17 : s.birth / state.startAge;
       const a = X(s.p);
       const b = X(s.e);
       ctx.strokeStyle = s.inArea ? ramp(v) : 'rgba(150,150,150,0.5)';
@@ -273,6 +281,12 @@ function render() {
   const { sim, series, k } = state;
   view.setGrain(sim.grain);
   view.ageRange = [state.startAge, 0];
+  view.rcMin = sim.mineral.rcMin;
+  tt.paz = sim.mineral.id === 'monazite'
+    ? { lo: 0, hi: 143, label: 'MPAZ (10 Myr) from below 0 to ~143 °C' }
+    : { lo: 60, hi: 110, label: 'PAZ ~60–110 °C' };
+  mtlAxes.y0 = sim.mineral.id === 'monazite' ? 3 : 6;
+  mtlAxes.y1 = sim.mineral.id === 'monazite' ? 12 : 17;
   view.colorBy = $('colorBy').value;
   view.showGhost = $('showGhost').checked;
   const snap = k >= 0 ? sim.snapshot(k) : null;
@@ -344,7 +358,7 @@ function render() {
       c.fillRect(x0 + 0.5, h.py(f), x1 - x0 - 1, h.py(0) - h.py(f));
     });
     h.text(`MTL ${st.mtl.toFixed(2)} ± ${st.sd.toFixed(2)} µm`, h.pad.l + 8, h.pad.t + 6);
-    h.text(`n = ${st.count} (${$('lengthModel').value === 'ketcham' ? 'density-weighted, Ketcham' : 'length-weighted, geometric'})`, h.pad.l + 8, h.pad.t + 22, { color: '#6b7078', font: '11px system-ui' });
+    h.text(`n = ${st.count} (${state.sim.mineral.populationLength ? 'density-weighted, Ketcham' : 'length-weighted, geometric'})`, h.pad.l + 8, h.pad.t + 22, { color: '#6b7078', font: '11px system-ui' });
   }
 
   renderReadouts();
@@ -353,7 +367,7 @@ function render() {
 function drawLegend() {
   const el = $('legend');
   const by = $('colorBy').value;
-  const [lo, hi] = by === 'rc' ? ['0.55', '1.0'] : by === 'len' ? ['0 µm', '17 µm'] : [`${state.startAge} Ma`, '0 Ma'];
+  const [lo, hi] = by === 'rc' ? [String(state.sim.mineral.rcMin), '1.0'] : by === 'len' ? ['0 µm', '17 µm'] : [`${state.startAge} Ma`, '0 Ma'];
   el.innerHTML = `<span>${lo}</span><canvas width="90" height="8"></canvas><span>${hi}</span>`;
   const c = el.querySelector('canvas').getContext('2d');
   for (let i = 0; i < 90; i++) {
@@ -509,6 +523,26 @@ $('durango').onclick = () => {
   rebuild();
 };
 $('colorBy').onchange = render;
+$('monaziteDensity').onchange = rebuild;
+$('mineral').onchange = () => {
+  const mz = $('mineral').value === 'monazite';
+  $('monazite-only').hidden = !mz;
+  $('apatite-only').hidden = mz;
+  $('apatite-only-2').hidden = mz;
+  $('l0label').textContent = mz ? 'l₀ override (µm)' : 'l₀,c override (µm)';
+  $('l0c').placeholder = mz ? '10.60 (Jones et al.)' : 'from Dpar';
+  $('l0c').value = '';
+  const set = (id, v) => ($(id).value = v);
+  if (mz) {
+    set('uMean', 2000); set('uSd', 300); set('width', 80); set('length', 120);
+  } else {
+    set('uMean', 20); set('uSd', 4); set('width', 100); set('length', 200);
+  }
+  $('subtitle').textContent = mz
+    ? 'Fission track formation and annealing in a single monazite grain · Jones et al. (2021)'
+    : 'Fission track formation and annealing in a single apatite grain · Ketcham et al. (2007)';
+  rebuild();
+};
 for (const id of ['showSlice', 'sliceAngle', 'sliceOffset', 'sliceMargin']) $(id).oninput = () => !state.playing && render();
 $('showGhost').onchange = render;
 window.addEventListener('resize', () => render());

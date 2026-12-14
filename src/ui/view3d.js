@@ -29,6 +29,7 @@ export class GrainView {
     this.colorBy = 'rc';
     this.showGhost = false;
     this.ageRange = [100, 0];
+    this.rcMin = 0.55;
     let last = null;
     canvas.addEventListener('pointerdown', (e) => {
       last = [e.clientX, e.clientY];
@@ -169,7 +170,7 @@ export class GrainView {
     for (let i = 0; i < s.count; i++) {
       if (!s.etchable[i] || (s.segmented && s.segmented[i])) continue;
       const v = this.colorBy === 'rc'
-        ? (s.rc[i] - 0.55) / 0.45
+        ? (s.rc[i] - this.rcMin) / (1 - this.rcMin)
         : this.colorBy === 'len'
           ? s.fullLength[i] / 17
           : (s.birth[i] - aYoung) / Math.max(1e-9, aOld - aYoung);

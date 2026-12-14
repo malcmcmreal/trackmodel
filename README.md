@@ -69,6 +69,21 @@ Each track also carries a fixed random deviate that sets its own length within i
 
 On a prism face the slice age matches the Ketcham pooled age within counting error (28.0 ± 0.7 against 28.1 Ma for Durango, and 57.8 ± 0.9 against 58.6 Ma for linear cooling from 120 °C). Basal slices of annealed grains give older ages (61.8 ± 1.3 Ma for the cooling path). That is because the anisotropic annealing removes high-angle tracks first, and the empirical density calibration applies to prism faces.
 
+## Monazite
+
+Choose **Monazite** in the app, or pass `mineral: 'monazite'` to `Simulation` (`src/physics/monazite.js`, `src/physics/minerals.js`).
+
+- **Annealing**: Jones et al. (2021, Geochronology 3, 89–102) fanning model with T0 = ∞ (Eq. 11): r = 1.374 − T·(2.979×10⁻⁵ ln t + 1.105×10⁻³), with t in s and T in K. This reproduces their Table 4 annealing-zone limits to within 0.2 °C (r = 0.5 at 143.3 °C over 10 Myr, and r = 0.95 at −71.1 °C). The same equivalent-time stepping is used as for apatite.
+- **Initial length**: l0 = 10.60 µm (252Cf tracks, 6 M HCl at 90 °C for 75 min), and you can override it.
+- **Assumptions** (no published monazite calibration exists):
+  - Tracks are isotropic, with no c-axis projection.
+  - Total annealing is at r = 0.5.
+  - Relative density is ρ = r (isotropic geometry), or optionally ρ = 2(r − 0.5) as in Thermochron.jl.
+  - Individual track lengths have a reduced SD of 0.08.
+  - Radiation-enhanced (alpha) annealing is not included.
+  - The grain is drawn as a prism like apatite.
+- **Consequences**: monazite anneals noticeably even at surface temperatures. At 20 °C, tracks reach r ≈ 0.76 within 10 Myr. Young tracks also survive for a few hundred thousand years at 160 °C.
+
 ## Using the app
 
 `index.html` and `src/` are plain ES modules with no build step or dependencies. Serve the folder with any static server (for example `python3 -m http.server`) and open it in a browser.
