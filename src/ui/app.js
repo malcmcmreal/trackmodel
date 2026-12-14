@@ -3,7 +3,8 @@
 import { Simulation } from '../physics/simulation.js';
 import { DURANGO } from '../physics/constants.js';
 import { kineticsFromDpar } from '../physics/annealing.js';
-import { Axes, TTEditor } from './plots.js';
+import { Slice } from '../physics/slice.js';
+import { Axes, TTEditor, fitCanvas } from './plots.js';
 import { GrainView, ramp } from './view3d.js';
 
 const $ = (id) => document.getElementById(id);
@@ -127,6 +128,131 @@ const view = new GrainView($('view3d'));
 const tt = new TTEditor($('tt'), { onChange: onPathChange });
 const mtlAxes = new Axes($('mtl'), { x0: 100, x1: 0, y0: 6, y1: 17, xlabel: 'Time (Ma)', ylabel: 'MTL (µm)' });
 const histAxes = new Axes($('hist'), { x0: 0, x1: 20, y0: 0, y1: 0.2, xlabel: 'Confined length (µm)', ylabel: 'Fraction' });
+const semiAxes = new Axes($('semi'), { x0: 0, x1: 18, y0: 0, y1: 0.2, xlabel: 'Semi-track length (µm)', ylabel: 'Fraction' });
+
+// ---------------------------------------------------------------------------
+// Slice
+
+function sliceExtent(grain, angle) {
+  const a = (angle * Math.PI) / 180;
+  return grain.circumradius * Math.abs(Math.cos(a)) + (grain.length / 2) * Math.abs(Math.sin(a));
+}
+
+function currentSlice() {
+  if (!$('showSlice').checked) return null;
+  const angle = parseFloat($('sliceAngle').value);
+  const ext = sliceExtent(state.sim.grain, angle);
+  const slider = $('sliceOffset');
+  slider.min = (-ext).toFixed(1);
+  slider.max = ext.toFixed(1);
+  const offset = Math.max(-ext, Math.min(ext, parseFloat(slider.value)));
+  $('angleOut').textContent = `${angle}°${angle === 0 ? ' (prism face)' : angle === 90 ? ' (basal)' : ''}`;
+  $('offsetOut').textContent = `${offset.toFixed(1)} µm`;
+  return new Slice(state.sim.grain, { angle, offset, margin: Math.max(0, parseFloat($('sliceMargin').value) || 0) });
+}
+
+function drawSurface(slice, res) {
+  const { ctx, w, h } = fitCanvas($('surface'));
+  ctx.clearRect(0, 0, w, h);
+  if (!slice || slice.outline.length < 3) {
+    ctx.fillStyle = '#6b7078';
+    ctx.font = '12px system-ui, sans-serif';
+    ctx.fillText(slice ? 'The plane does not cut the grain.' : 'Slice hidden.', 12, 24);
+    return;
+  }
+  const out = slice.outline.map((p) => slice.to2D(p));
+  const xs = out.map((p) => p[0]);
+  const ys = out.map((p) => p[1]);
+  const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  const pad = 14;
+  const sc = Math.min((w - 2 * pad) / (x1 - x0 || 1), (h - 2 * pad - 28) / (y1 - y0 || 1));
+  const cx = w / 2 - (sc * (x0 + x1)) / 2;
+  const cy = h / 2 + (sc * (y0 + y1)) / 2;
+  const X = (p) => [cx + sc * p[0], cy - sc * p[1]];
+  const poly = (pts, opts) => {
+    ctx.beginPath();
+    pts.forEach((p, i) => {
+      const q = X(p);
+      if (i) ctx.lineTo(q[0], q[1]);
+      else ctx.moveTo(q[0], q[1]);
+    });
+    ctx.closePath();
+    Object.assign(ctx, opts);
+  };
+  poly(out, { fillStyle: '#fbf7f2', strokeStyle: '#9aa0a6', lineWidth: 1 });
+  ctx.fill();
+  ctx.stroke();
+  const inner = slice.countPolygon.map((p) => slice.to2D(p));
+  if (inner.length >= 3) {
+    poly(inner, { strokeStyle: 'rgba(208,88,44,0.7)', lineWidth: 1 });
+    ctx.setLineDash([4, 3]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  if (res) {
+    const by = $('colorBy').value;
+    for (const s of res.semis) {
+      const v = by === 'rc' ? (s.rc - 0.55) / 0.45 : s.birth / state.startAge;
+      const a = X(s.p);
+      const b = X(s.e);
+      ctx.strokeStyle = s.inArea ? ramp(v) : 'rgba(150,150,150,0.5)';
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.moveTo(a[0], a[1]);
+      ctx.lineTo(b[0], b[1]);
+      ctx.stroke();
+      ctx.fillStyle = s.inArea ? '#1d1f22' : '#aaa';
+      ctx.fillRect(a[0] - 1, a[1] - 1, 2, 2);
+    }
+  }
+  // scale bar
+  const bar = [10, 20, 50, 100].find((b) => b * sc > 40) || 100;
+  ctx.fillStyle = '#1d1f22';
+  ctx.fillRect(w - pad - bar * sc, h - 8, bar * sc, 2);
+  ctx.font = '11px system-ui, sans-serif';
+  ctx.textAlign = 'right';
+  ctx.fillText(`${bar} µm`, w - pad, h - 12);
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#6b7078';
+  ctx.fillText('dots: surface intersections · dashed: counting area', pad, 12);
+}
+
+function drawSemiHist(res) {
+  const a = semiAxes;
+  a.begin();
+  const bw = 0.5;
+  const nb = Math.ceil(a.x1 / bw);
+  const hist = new Array(nb).fill(0);
+  const proj = new Array(nb).fill(0);
+  let n = 0;
+  if (res) {
+    for (const s of res.semis) {
+      if (!s.inArea) continue;
+      hist[Math.min(nb - 1, Math.floor(s.length / bw))]++;
+      proj[Math.min(nb - 1, Math.floor(s.projected / bw))]++;
+      n++;
+    }
+  }
+  if (n) for (let b = 0; b < nb; b++) {
+    hist[b] /= n;
+    proj[b] /= n;
+  }
+  a.y1 = Math.ceil(Math.max(0.1, ...hist, ...proj) * 1.15 * 20) / 20;
+  a.drawFrame();
+  if (!n) return;
+  const c = a.ctx;
+  c.fillStyle = 'rgba(208,88,44,0.7)';
+  hist.forEach((f, b) => {
+    if (!f) return;
+    const x0 = a.px(b * bw);
+    const x1 = a.px((b + 1) * bw);
+    c.fillRect(x0 + 0.5, a.py(f), x1 - x0 - 1, a.py(0) - a.py(f));
+  });
+  const xs = proj.map((_, b) => (b + 0.5) * bw);
+  a.line(xs, proj, { color: '#1d1f22', width: 1.3 });
+  a.text(`mean ${res.meanSemiLength.toFixed(2)} µm (bars, true 3D length)`, a.pad.l + 8, a.pad.t + 6);
+  a.text(`mean ${res.meanProjectedLength.toFixed(2)} µm (line, projected on surface)`, a.pad.l + 8, a.pad.t + 22, { color: '#6b7078', font: '11px system-ui' });
+}
 
 function setupScrubber() {
   const n = state.series.length;
@@ -142,6 +268,12 @@ function render() {
   view.showGhost = $('showGhost').checked;
   const snap = k >= 0 ? sim.snapshot(k) : null;
   view.setSnapshot(snap);
+  const slice = currentSlice();
+  const sliceRes = slice && snap && slice.outline.length >= 3 ? slice.analyse(sim, snap) : null;
+  state.sliceRes = sliceRes;
+  view.setSlice(slice);
+  drawSurface(slice, sliceRes);
+  drawSemiHist(sliceRes);
   view.draw();
   drawLegend();
 
@@ -221,6 +353,21 @@ function drawLegend() {
   }
 }
 
+function sliceRows(row, scale) {
+  const r = state.sliceRes;
+  const out = ['<span class="h">Polished slice</span>'];
+  if (!r) return [...out, row('Slice', '—')];
+  out.push(
+    row('Semi-tracks counted', Math.round(r.countedReal).toLocaleString()),
+    row('Counting area', `${(r.area / 1e4).toFixed(2)} × 10⁴ µm²`),
+    row('Track density', `${(r.densityPerCm2 / 1e6).toFixed(3)} × 10⁶ cm⁻²`),
+    row('U on slice', `${r.uPpm.toFixed(1)} ppm`),
+    row('Slice age', r.counted ? `${r.age.toFixed(1)} ± ${(r.ageErr).toFixed(1)} Ma` : '—'),
+    row('Mean semi-track', r.counted ? `${r.meanSemiLength.toFixed(2)} µm` : '—'),
+  );
+  return out;
+}
+
 function renderReadouts() {
   const { sim, series, k } = state;
   const s = k >= 0 ? series[k] : null;
@@ -235,7 +382,8 @@ function renderReadouts() {
     row('Confined MTL', s && s.confined >= 3 ? `${s.mtl.toFixed(2)} ± ${s.sd.toFixed(2)} µm` : '—'),
     row('Model age (pooled)', s ? `${s.age.toFixed(1)} Ma` : '—'),
     row('Grain U (mean)', `${sim.uField.meanPpm.toFixed(1)} ppm`),
-    `<div class="note">${scale > 1 ? `Each drawn track stands for ${scale} real tracks. ` : ''}Model age is the Ketcham (2000) pooled age the grain would give if sampled at this time; surface counts and slice ages come in step 4.</div>`,
+    ...sliceRows(row, scale),
+    `<div class="note">${scale > 1 ? `Each drawn track stands for ${scale} real tracks. ` : ''}Pooled model age: Ketcham (2000) age the grain would give if sampled at this time. Slice age: from the semi-track density and the U measured on the slice, with Poisson counting error only.</div>`,
   ].join('');
   $('timeOut').textContent = s
     ? `${s.time.toFixed(1)} Ma · ${s.T.toFixed(0)} °C`
@@ -352,6 +500,7 @@ $('durango').onclick = () => {
   rebuild();
 };
 $('colorBy').onchange = render;
+for (const id of ['showSlice', 'sliceAngle', 'sliceOffset', 'sliceMargin']) $(id).oninput = () => !state.playing && render();
 $('showGhost').onchange = render;
 window.addEventListener('resize', () => render());
 window.addEventListener('keydown', (e) => {

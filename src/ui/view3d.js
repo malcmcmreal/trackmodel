@@ -71,6 +71,11 @@ export class GrainView {
     this.snap = snap;
   }
 
+  /** Slice to draw (or null): uses slice.outline (3D polygon). */
+  setSlice(slice) {
+    this.slice = slice;
+  }
+
   _project() {
     const cy = Math.cos(this.yaw);
     const sy = Math.sin(this.yaw);
@@ -124,7 +129,10 @@ export class GrainView {
     ctx.fillText('c', top[0] + 4, top[1]);
 
     const s = this.snap;
-    if (!s || !s.count) return;
+    if (!s || !s.count) {
+      this._drawSlice(ctx, P);
+      return;
+    }
     const seg = s.seg;
 
     if (this.showGhost) {
@@ -162,5 +170,23 @@ export class GrainView {
       }
       ctx.stroke();
     });
+    this._drawSlice(ctx, P);
+  }
+
+  _drawSlice(ctx, P) {
+    const sl = this.slice;
+    if (!sl || sl.outline.length < 3) return;
+    ctx.beginPath();
+    sl.outline.forEach((p, i) => {
+      const q = P(...p);
+      if (i) ctx.lineTo(q[0], q[1]);
+      else ctx.moveTo(q[0], q[1]);
+    });
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(208,88,44,0.10)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(208,88,44,0.9)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
   }
 }

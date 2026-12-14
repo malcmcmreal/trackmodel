@@ -9,7 +9,7 @@ The plan:
 1. **Physics core** (done): Ketcham et al. (2007) annealing for Durango apatite, with equivalent-time stepping so tracks anneal correctly along any time–temperature path.
 2. **3D grain and track simulation** (done): a grain with normally distributed U that produces spontaneous fission tracks through time, each with a birth time and an orientation to the c-axis.
 3. **Interactive GUI** (done): scrub through time with a live temperature slider or a drawn t–T path, and watch tracks accumulate and anneal alongside a live confined mean track length (MTL) plot.
-4. **Polished slice**: pick a slice plane to see semi-track lengths, track counts, surface density and apparent age.
+4. **Polished slice** (done): pick a slice plane to see semi-track lengths, track counts, surface density and apparent age.
 
 ## Physics core
 
@@ -54,6 +54,17 @@ Slider mode calls `sim.advance(tStart, dt, T)` once per step instead of `runPath
 
 Each track also carries a fixed random deviate that sets its own length within its cohort, using the c-axis projected length spread of Ketcham et al. (2003). This gives unannealed tracks a spread of about 0.8 µm and keeps each track's identity as it anneals.
 
+## Polished slice
+
+`src/physics/slice.js` cuts the grain with a plane at any angle to c (0° = prism face, 90° = basal) and position. Material above the plane is polished away.
+
+- **Semi-tracks**: each etchable track crossing the plane leaves a semi-track from the intersection point to its end below the surface. Both the true 3D length and the length projected on the surface are reported.
+- **Counting area**: only intersections at least a set margin (default 10 µm) inside the grain edge are counted, because tracks near edges are truncated where fragments escaped the crystal.
+- **Density and U**: surface density is counted semi-tracks over counting area. U is averaged over the counting area, as a spot analysis would measure it.
+- **Slice age**: ρs = λf · N238 · Q · (e^{λt} − 1)/λ, where Q = E[l0(θ)·|n·d|] is the mean projected length of unannealed, randomly oriented tracks on a plane of that orientation. The error is Poisson counting only.
+
+On a prism face the slice age matches the Ketcham pooled age within counting error (28.0 ± 0.7 against 28.1 Ma for Durango, and 57.8 ± 0.9 against 58.6 Ma for linear cooling from 120 °C). Basal slices of annealed grains give older ages (61.8 ± 1.3 Ma for the cooling path). That is because the anisotropic annealing removes high-angle tracks first, and the empirical density calibration applies to prism faces.
+
 ## Using the app
 
 `index.html` and `src/` are plain ES modules with no build step or dependencies. Serve the folder with any static server (for example `python3 -m http.server`) and open it in a browser.
@@ -62,6 +73,7 @@ Each track also carries a fixed random deviate that sets its own length within i
 - **Live slider**: set the temperature with the slider while time runs forward. Pause, drag the time bar back, and press play to branch a new history from that point.
 - **Readouts**: tracks formed and etchable, confined MTL ± SD (length-weighted), and the Ketcham pooled model age the grain would give if sampled at that moment. When the expected number of tracks exceeds 20,000, each drawn track stands for several real ones and the counts are scaled back up.
 - **Kinetics**: choose 5.0 M or 5.5 M HNO3, set Dpar, or enter your own lab's l0,c.
+- **Polished slice**: set the angle to c and the position of the surface. The plan view shows the semi-tracks as they would appear looking down on the surface. The histogram shows semi-track lengths, and the readouts give the count, density, slice U and slice age.
 
 ## Checks
 
@@ -77,5 +89,6 @@ Benchmarks in the tests:
 - Forward stepping agrees with the backward algorithm to within 0.005 in rc, and results converge with step size.
 - Simulated track counts match the fission rate, the U field matches the requested mean and spread, and clipped tracks stay inside the grain.
 - Simulated confined MTL matches the population model, and scrubbing back reproduces earlier states exactly.
+- Slice areas are exact, unannealed semi-tracks average half a track length, and prism-face slice ages match the pooled model age.
 
 See [docs/validation.md](docs/validation.md) for the full tables.

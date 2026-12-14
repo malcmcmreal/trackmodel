@@ -52,6 +52,19 @@
       </section>
 
       <section>
+        <h2>Polished slice</h2>
+        <label class="check"><input id="showSlice" type="checkbox" checked /> Show slice</label>
+        <label>Angle to c-axis <output id="angleOut">0° (prism face)</output>
+          <input id="sliceAngle" type="range" min="0" max="90" step="1" value="0" />
+        </label>
+        <label>Position <output id="offsetOut">0 µm</output>
+          <input id="sliceOffset" type="range" min="-50" max="50" step="0.5" value="0" />
+        </label>
+        <label>Edge margin for counting (µm) <input id="sliceMargin" type="number" value="10" min="0" max="100" step="1" /></label>
+        <div class="help">Material above the plane is polished away. Semi-tracks are the etchable track segments left below the surface.</div>
+      </section>
+
+      <section>
         <h2>Display</h2>
         <label>Colour tracks by
           <select id="colorBy"><option value="rc">Reduced length</option><option value="age">Age of formation</option></select>
@@ -61,14 +74,16 @@
     </aside>
 
     <main>
-      <div class="panel big">
+      <div class="panel a-grain">
         <div class="ptitle">Grain (drag to rotate, scroll to zoom) <span id="legend"></span></div>
         <canvas id="view3d"></canvas>
       </div>
-      <div class="panel"><div class="ptitle">t–T path</div><canvas id="tt"></canvas></div>
-      <div class="panel"><div class="ptitle">Confined mean track length through time</div><canvas id="mtl"></canvas></div>
-      <div class="panel"><div class="ptitle">Confined track lengths now</div><canvas id="hist"></canvas></div>
-      <div class="panel readouts" id="readouts"></div>
+      <div class="panel a-tt"><div class="ptitle">t–T path</div><canvas id="tt"></canvas></div>
+      <div class="panel a-mtl"><div class="ptitle">Confined mean track length through time</div><canvas id="mtl"></canvas></div>
+      <div class="panel a-surf"><div class="ptitle">Polished surface (plan view, c-axis vertical)</div><canvas id="surface"></canvas></div>
+      <div class="panel a-hist"><div class="ptitle">Confined track lengths now</div><canvas id="hist"></canvas></div>
+      <div class="panel a-semi"><div class="ptitle">Semi-track lengths on the slice</div><canvas id="semi"></canvas></div>
+      <div class="panel readouts a-read" id="readouts"></div>
     </main>
   </div>
 
