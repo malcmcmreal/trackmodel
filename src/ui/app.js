@@ -241,7 +241,7 @@ function drawSurface(slice, res) {
     ctx.setLineDash([]);
   }
   let note = '';
-  if (res) note = drawSemis(ctx, X, res, inner);
+  if (res) note = drawSemis(ctx, X, res, inner, slice);
   // scale bar
   const bar = [10, 20, 50, 100].find((b) => b * sc > 40) || 100;
   ctx.fillStyle = '#1d1f22';
@@ -274,16 +274,17 @@ function pointInPolygon([x, y], poly) {
  * shape of a randomly chosen simulated semi-track and sits within about one
  * track spacing of the original, so U zoning patterns are kept.
  */
-function drawSemis(ctx, X, res, inner) {
+function drawSemis(ctx, X, res, inner, slice) {
   const by = $('colorBy').value;
   const rcMin = state.sim.mineral.rcMin;
   const colour = (s) => ramp(by === 'rc' ? (s.rc - rcMin) / (1 - rcMin) : by === 'len' ? s.length / 17 : s.birth / state.startAge);
   const scale = state.sim.options.trackScale;
-  const inArea = res.semis.filter((s) => s.inArea);
-  const outside = res.semis.filter((s) => !s.inArea);
+  // draw every semi on the whole surface; the dashed counting area is only for the stats
+  const inArea = res.semis;
+  const outline = slice.outline.map((p) => slice.to2D(p));
   const wanted = inArea.length * scale;
+  void inner;
   const keep = Math.min(1, MAX_DRAWN_SEMIS / Math.max(1, wanted));
-  const spacing = Math.sqrt(res.area / Math.max(1, inArea.length));
   const rng = makeRng(12345);
   const nb = 16;
   const bins = Array.from({ length: nb }, () => []);
@@ -292,22 +293,42 @@ function drawSemis(ctx, X, res, inner) {
     return Math.max(0, Math.min(nb - 1, Math.floor(v * nb)));
   };
   let drawn = 0;
-  for (const s of inArea) {
-    for (let k = 0; k < scale; k++) {
-      if (keep < 1 && rng() > keep) continue;
-      let p = s.p;
-      let shape = s;
-      if (k > 0) {
-        shape = inArea[Math.floor(rng() * inArea.length)];
-        p = [s.p[0] + (rng() - 0.5) * spacing, s.p[1] + (rng() - 0.5) * spacing];
-        if (inner.length >= 3 && !pointInPolygon(p, inner)) continue;
-      }
-      const e = [p[0] + shape.e[0] - shape.p[0], p[1] + shape.e[1] - shape.p[1]];
-      bins[binOf(shape)].push(p, e);
-      drawn++;
+  const add = (p, shape) => {
+    const e = [p[0] + shape.e[0] - shape.p[0], p[1] + shape.e[1] - shape.p[1]];
+    bins[binOf(shape)].push(p, e);
+    drawn++;
+  };
+  // the simulated semis themselves
+  for (const s of inArea) if (keep >= 1 || rng() <= keep) add(s.p, s);
+  // stand-ins for the other (scale - 1) real tracks each simulated one represents:
+  // placed afresh over the counting area with probability ∝ local U on the slice
+  // (not next to their parent, which would copy the parent's clustering), and
+  // given the shape of a random simulated semi
+  const extra = Math.round(inArea.length * (scale - 1) * keep);
+  if (extra > 0 && inArea.length && outline.length >= 3) {
+    const field = state.sim.uField;
+    const o = slice.n.map((x) => x * slice.d);
+    const uAt = (q) => field.ppmAt([0, 1, 2].map((i) => o[i] + q[0] * slice.u[i] + q[1] * slice.v[i]));
+    const xs = outline.map((q) => q[0]);
+    const ys = outline.map((q) => q[1]);
+    const [ax, bx, ay, by2] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+    const hi = field.maxPpm || 1;
+    let placed = 0;
+    for (let tries = 0; placed < extra && tries < extra * 200; tries++) {
+      const p = [ax + rng() * (bx - ax), ay + rng() * (by2 - ay)];
+      if (!pointInPolygon(p, outline)) continue;
+      if (rng() * hi > uAt(p)) continue;
+      add(p, inArea[Math.floor(rng() * inArea.length)]);
+      placed++;
     }
   }
   const dense = drawn > 5000;
+  // stand-ins borrow shapes, so clip to the grain section
+  ctx.save();
+  ctx.beginPath();
+  outline.forEach((q, i) => { const r = X(q); if (i) ctx.lineTo(r[0], r[1]); else ctx.moveTo(r[0], r[1]); });
+  ctx.closePath();
+  ctx.clip();
   ctx.lineWidth = dense ? 0.7 : 1.3;
   bins.forEach((list, b) => {
     if (!list.length) return;
@@ -328,21 +349,11 @@ function drawSemis(ctx, X, res, inner) {
       ctx.fillRect(a[0] - 1, a[1] - 1, 2, 2);
     }
   }
-  // tracks outside the counting area, faint and not scaled
-  ctx.strokeStyle = 'rgba(150,150,150,0.5)';
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  for (const s of outside) {
-    const a = X(s.p);
-    const c = X(s.e);
-    ctx.moveTo(a[0], a[1]);
-    ctx.lineTo(c[0], c[1]);
-  }
-  ctx.stroke();
+  ctx.restore();
   void colour;
   if (scale <= 1) return '';
-  const shown = keep < 1 ? `, showing ${Math.round(keep * 100)}% of them` : '';
-  return `drawn at true density (${Math.round(wanted).toLocaleString()} semi-tracks${shown})`;
+  const shown = keep < 1 ? ` (${Math.round(keep * 100)}% drawn)` : '';
+  return `true density: ${Math.round(wanted).toLocaleString()} semi-tracks${shown}`;
 }
 
 /** Shade the polished surface by U concentration (light grey = low, dark = high). */
