@@ -1,0 +1,208 @@
+// Single-grain fission track simulation.
+//
+// Each time step: (1) existing track cohorts anneal at the step temperature,
+// (2) new spontaneous fission tracks form at random U-weighted positions with
+// isotropic directions and join a new cohort. A track's current length comes
+// from its cohort's rc and its angle to the c-axis; it is clipped where it
+// leaves the grain, and it is etchable while its fixed random number is
+// below the etch efficiency for its rc.
+//
+// The full annealing history is stored so any earlier step can be
+// reconstructed when scrubbing back in time.
+
+import {
+  CohortAnnealer,
+  kineticsFromDpar,
+  lengthAtAngle,
+  discretisePath,
+  rcFromRmr,
+} from './annealing.js';
+import { LAMBDA_238_TOTAL, LAMBDA_238_FISSION, DURANGO, KETCHAM2007_FC } from './constants.js';
+import { HexPrismGrain, NormalUField, u238AtomsPerUm3 } from './grain.js';
+import { EtchEfficiency } from './etching.js';
+import { makeRng, poisson, randomDirection } from './random.js';
+
+const DEFAULTS = {
+  width: 100, // µm, across prism flats
+  length: 200, // µm, along c
+  uMean: 10, // ppm
+  uSd: 2, // ppm, voxel-to-voxel spread
+  voxel: 10, // µm
+  etchant: '5.5M',
+  dpar: null, // µm; null means Durango for the chosen etchant
+  seed: 1,
+  trackScale: 1, // real tracks represented by each simulated track
+};
+
+export class Simulation {
+  constructor(options = {}) {
+    const o = { ...DEFAULTS, ...options };
+    if (o.dpar == null) o.dpar = DURANGO.dpar[o.etchant];
+    this.options = o;
+    this.rng = makeRng(o.seed);
+    this.grain = new HexPrismGrain({ width: o.width, length: o.length });
+    this.uField = new NormalUField(this.grain, { mean: o.uMean, sd: o.uSd, voxel: o.voxel, rng: this.rng });
+    this.kinetics = kineticsFromDpar(o.dpar, o.etchant);
+    this.etch = new EtchEfficiency(this.kinetics.l0c);
+    this.annealer = new CohortAnnealer({ rmr0: this.kinetics.rmr0, kappa: this.kinetics.kappa });
+    // 238U atoms in the grain today
+    this.u238Atoms = u238AtomsPerUm3(this.uField.meanPpm) * this.grain.volume;
+
+    this.steps = []; // {tStart, tEnd, dt, T}
+    this.rmrHistory = []; // rmrHistory[k][i]: cohort i's rmr at end of step k
+    this.trackCountAtStep = []; // tracks existing at end of step k
+
+    // Track storage (grows as needed)
+    this.n = 0;
+    this._cap = 0;
+    this._grow(1024);
+  }
+
+  _grow(cap) {
+    const copy = (Old, size) => {
+      const a = new Old.constructor(size);
+      a.set(Old.subarray(0, this.n * (Old.length / this._cap)));
+      return a;
+    };
+    if (this._cap === 0) {
+      this.centre = new Float32Array(cap * 3);
+      this.dir = new Float32Array(cap * 3);
+      this.clip = new Float32Array(cap * 2);
+      this.theta = new Float32Array(cap);
+      this.cohort = new Uint32Array(cap);
+      this.etchU = new Float32Array(cap);
+    } else {
+      this.centre = copy(this.centre, cap * 3);
+      this.dir = copy(this.dir, cap * 3);
+      this.clip = copy(this.clip, cap * 2);
+      this.theta = copy(this.theta, cap);
+      this.cohort = copy(this.cohort, cap);
+      this.etchU = copy(this.etchU, cap);
+    }
+    this._cap = cap;
+  }
+
+  /** Current time (Ma), or null before the first step. */
+  get time() {
+    return this.steps.length ? this.steps[this.steps.length - 1].tEnd : null;
+  }
+
+  /** Expected number of real spontaneous fissions in the grain between ages t0 > t1 (Ma). */
+  expectedFissions(t0, t1) {
+    const L = LAMBDA_238_TOTAL;
+    return (LAMBDA_238_FISSION * this.u238Atoms * (Math.exp(L * t0) - Math.exp(L * t1))) / L;
+  }
+
+  /**
+   * Advance from age tStart (Ma) by dt (Myr) at temperature T (°C).
+   * Returns the number of new simulated tracks.
+   */
+  advance(tStart, dt, T) {
+    const tEnd = tStart - dt;
+    const mid = 0.5 * (tStart + tEnd);
+    this.annealer.step(tStart, dt, T, dt * Math.exp(LAMBDA_238_TOTAL * mid));
+    const cohort = this.annealer.length - 1;
+    const nNew = poisson(this.rng, this.expectedFissions(tStart, tEnd) / this.options.trackScale);
+    if (this.n + nNew > this._cap) this._grow(Math.max(this._cap * 2, this.n + nNew));
+    for (let j = 0; j < nNew; j++) {
+      const i = this.n++;
+      const p = this.uField.randomFissionSite(this.rng);
+      const d = randomDirection(this.rng);
+      this.centre.set(p, i * 3);
+      this.dir.set(d, i * 3);
+      this.clip.set(this.grain.clipLine(p, d), i * 2);
+      this.theta[i] = (Math.acos(Math.abs(d[2])) * 180) / Math.PI;
+      this.cohort[i] = cohort;
+      this.etchU[i] = this.rng();
+    }
+    this.steps.push({ tStart, tEnd, dt, T });
+    this.rmrHistory.push(Float32Array.from(this.annealer.rmr));
+    this.trackCountAtStep.push(this.n);
+    return nNew;
+  }
+
+  /** Run a whole t–T path (nodes {t: Ma, T: °C}). */
+  runPath(path, { maxDt = 0.5, maxDT = 1 } = {}) {
+    for (const s of discretisePath(path, { maxDt, maxDT })) this.advance(s.tStart, s.dt, s.T);
+    return this;
+  }
+
+  /**
+   * State of every track at the end of step k (default: latest).
+   * Returns typed arrays ready for drawing and analysis:
+   *   seg     [x0,y0,z0,x1,y1,z1] per track (current, clipped segment), µm
+   *   length  current segment length, µm
+   *   fullLength length before clipping (what a confined track would show)
+   *   rc      cohort reduced c-axis length
+   *   etchable 1 if the track would etch, else 0
+   *   confined 1 if the whole track lies inside the grain
+   *   birth   age at formation, Ma
+   */
+  snapshot(k = this.steps.length - 1) {
+    if (k < 0) return { time: null, T: null, count: 0 };
+    const n = this.trackCountAtStep[k];
+    const rmr = this.rmrHistory[k];
+    const { rmr0, kappa, l0c } = this.kinetics;
+    const rcCohort = new Float32Array(rmr.length);
+    for (let c = 0; c < rmr.length; c++) rcCohort[c] = rcFromRmr(rmr[c], rmr0, kappa);
+
+    const seg = new Float32Array(n * 6);
+    const length = new Float32Array(n);
+    const fullLength = new Float32Array(n);
+    const rc = new Float32Array(n);
+    const etchable = new Uint8Array(n);
+    const confined = new Uint8Array(n);
+    const birth = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const r = rcCohort[this.cohort[i]];
+      rc[i] = r;
+      birth[i] = this.steps[this.cohort[i]].tStart;
+      const l = r > 0 ? lengthAtAngle(r * l0c, this.theta[i]) : 0;
+      fullLength[i] = l;
+      const h = l / 2;
+      const s0 = Math.max(-h, this.clip[i * 2]);
+      const s1 = Math.min(h, this.clip[i * 2 + 1]);
+      const len = Math.max(0, s1 - s0);
+      length[i] = len;
+      confined[i] = l > 0 && s0 === -h && s1 === h ? 1 : 0;
+      etchable[i] = len > 0 && this.etchU[i] < this.etch.efficiency(r) ? 1 : 0;
+      for (let a = 0; a < 3; a++) {
+        const c0 = this.centre[i * 3 + a];
+        const d0 = this.dir[i * 3 + a];
+        seg[i * 6 + a] = c0 + s0 * d0;
+        seg[i * 6 + 3 + a] = c0 + s1 * d0;
+      }
+    }
+    const step = this.steps[k];
+    return { k, time: step.tEnd, T: step.T, count: n, seg, length, fullLength, rc, etchable, confined, birth, theta: this.theta.subarray(0, n) };
+  }
+
+  /**
+   * Confined track length statistics from a snapshot. A confined track is
+   * revealed with probability proportional to its length (Laslett et al.
+   * 1982), so lengths are length-weighted. Only etchable tracks count.
+   */
+  static confinedStats(snap, { binWidth = 0.25, maxLength = 20 } = {}) {
+    const nb = Math.ceil(maxLength / binWidth);
+    const hist = new Float64Array(nb);
+    let w = 0;
+    let s = 0;
+    let s2 = 0;
+    let count = 0;
+    for (let i = 0; i < snap.count; i++) {
+      if (!snap.etchable[i] || !snap.confined[i]) continue;
+      const l = snap.fullLength[i];
+      w += l;
+      s += l * l;
+      s2 += l * l * l;
+      count++;
+      hist[Math.min(nb - 1, Math.floor(l / binWidth))] += l;
+    }
+    const mtl = w ? s / w : 0;
+    const sd = w ? Math.sqrt(Math.max(0, s2 / w - mtl * mtl)) : 0;
+    if (w) for (let b = 0; b < nb; b++) hist[b] /= w;
+    return { mtl, sd, count, binWidth, hist: Array.from(hist) };
+  }
+}
+
+export { KETCHAM2007_FC };

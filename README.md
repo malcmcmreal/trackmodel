@@ -4,8 +4,8 @@ An interactive forward model of fission track formation and annealing in a singl
 
 The plan:
 
-1. **Physics core** (this step): Ketcham et al. (2007) annealing for Durango apatite, with equivalent-time stepping so tracks anneal correctly along any time–temperature path.
-2. **3D grain and track simulation**: a grain with normally distributed U that produces spontaneous fission tracks through time, each with a birth time and an orientation to the c-axis.
+1. **Physics core** (done): Ketcham et al. (2007) annealing for Durango apatite, with equivalent-time stepping so tracks anneal correctly along any time–temperature path.
+2. **3D grain and track simulation** (done): a grain with normally distributed U that produces spontaneous fission tracks through time, each with a birth time and an orientation to the c-axis.
 3. **Interactive GUI**: scrub through time with a live temperature slider or a drawn t–T path, and watch tracks accumulate and anneal alongside a live confined mean track length (MTL) plot.
 4. **Polished slice**: pick a slice plane to see semi-track lengths, track counts, surface density and apparent age.
 
@@ -27,6 +27,29 @@ Durango defaults: Dpar = 1.83 µm, which gives rmr0 = 0.826, l0,c = 16.48 µm an
 
 Tracks are grouped into cohorts, one per time step. Each step converts a cohort's current reduced length into the equivalent time at the new temperature, adds the step, and re-evaluates. This forward form is what lets a temperature slider drive the model live. It is cross-checked against the classic youngest-first algorithm used by AFTSolve/HeFTy, pyFTracks and Thermochron.jl.
 
+## Grain and track simulation
+
+`src/physics/simulation.js` simulates one grain:
+
+- **Grain**: a hexagonal prism (default 100 µm across flats, 200 µm along c) with c along z.
+- **Uranium**: voxels (default 10 µm) each get a concentration drawn from a normal distribution (default 10 ± 2 ppm, truncated at 0). Setting the spread to 0 gives a homogeneous grain. Zoning can be added later as another field type.
+- **Track formation**: in each time step the number of new tracks is Poisson distributed with mean λf · N(238U) · (e^{λt0} − e^{λt1}) / λ. Each track has a U-weighted position, an isotropic direction and joins that step's cohort. `trackScale` lets one simulated track stand for several real ones when counts get large.
+- **Annealing**: each track's length is l(rc · l0,c, θ) from its cohort's rc and its angle θ to c. Tracks are centred on the fission site and clipped where they leave the grain.
+- **Etching**: each track gets a fixed random number at birth and is etchable while that number is below an efficiency η(rc). η is set so that the geometric surface density on a prism face matches the Ketcham et al. (2000) length–density curve (`src/physics/etching.js`). Geometry alone already matches the curve to within a few per cent for rc ≥ 0.65, so η stays between 0.94 and 1. Below rc ≈ 0.65 the Donelick high-angle shortening removes more tracks than the empirical curve, and η is capped at 1.
+- **Etchant**: choose 5.5 M or 5.0 M HNO3. A Dpar measured with 5.0 M is converted to the 5.5 M scale (Ketcham et al. 2007a) before the rmr0 and l0 calibrations. Durango is 1.83 µm at 5.5 M and 1.71 µm at 5.0 M, which give the same kinetics.
+- **Scrubbing**: every step's cohort state is stored, so `snapshot(k)` rebuilds the grain exactly as it was at step k.
+- **Confined lengths**: `Simulation.confinedStats` takes etchable tracks that lie wholly inside the grain and weights them by length (Laslett et al. 1982). For Durango at 20 °C and for linear cooling from 120 °C it agrees with the Ketcham population MTL to within 0.35 µm.
+
+```js
+import { Simulation } from './src/physics/simulation.js';
+const sim = new Simulation({ uMean: 30, uSd: 5, etchant: '5.5M' })
+  .runPath([{ t: 100, T: 120 }, { t: 0, T: 20 }]);
+const snap = sim.snapshot();             // track segments, lengths, etchability
+const stats = Simulation.confinedStats(snap); // MTL, SD, histogram
+```
+
+Slider mode calls `sim.advance(tStart, dt, T)` once per step instead of `runPath`.
+
 ## Checks
 
 ```
@@ -39,5 +62,7 @@ Benchmarks in the tests:
 - Durango held at 20 °C since 31.4 Ma gives MTL 14.63 µm (observed 14.4–14.7) and an age 0.895 × true age (the standard Durango density reduction is 0.893).
 - A 10 Myr isothermal hold is barely reset at 50 °C, partly reset at 90 °C and fully reset by 120 °C.
 - Forward stepping agrees with the backward algorithm to within 0.005 in rc, and results converge with step size.
+- Simulated track counts match the fission rate, the U field matches the requested mean and spread, and clipped tracks stay inside the grain.
+- Simulated confined MTL matches the population model, and scrubbing back reproduces earlier states exactly.
 
 See [docs/validation.md](docs/validation.md) for the full tables.

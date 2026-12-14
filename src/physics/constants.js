@@ -25,9 +25,10 @@ export const KETCHAM2007_FC = Object.freeze({
 
 // Durango apatite (Dpar measured with 5.5 M HNO3, 20 s, 21 °C).
 // Carlson et al. (1999), Table 1: Durango (DR) Dpar = 1.83 µm.
+// The 5.0 M value follows from the Ketcham et al. (2007a) conversion.
 export const DURANGO = Object.freeze({
   name: 'Durango',
-  dpar: 1.83, // µm
+  dpar: Object.freeze({ '5.5M': 1.83, '5.0M': (1.83 - 0.2515) / 0.9231 }), // µm
   density: 3.19, // g/cm^3, apatite
 });
 

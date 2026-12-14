@@ -27,13 +27,32 @@ const toK = (tc) => tc + 273.15;
 // Kinetic parameters
 
 /**
- * rmr0 from Dpar (5.5 M HNO3 etch), Ketcham et al. (2007a) Fig. 6b / eq. 14.
+ * Convert a Dpar measured with a given etchant to its 5.5 M HNO3 equivalent,
+ * Ketcham et al. (2007a): Dpar(5.5 M) = 0.9231 · Dpar(5.0 M) + 0.2515.
  * @param {number} dpar µm
- * @param {'5.5M'|'5.0M'} etchant 5.0 M values are converted to 5.5 M first.
+ * @param {'5.5M'|'5.0M'} etchant
+ */
+export function dparTo55M(dpar, etchant = '5.5M') {
+  if (etchant === '5.5M') return dpar;
+  if (etchant === '5.0M') return 0.9231 * dpar + 0.2515;
+  throw new Error(`unknown etchant ${etchant}`);
+}
+
+/** Inverse of dparTo55M. */
+export function dparFrom55M(dpar55, etchant = '5.5M') {
+  if (etchant === '5.5M') return dpar55;
+  if (etchant === '5.0M') return (dpar55 - 0.2515) / 0.9231;
+  throw new Error(`unknown etchant ${etchant}`);
+}
+
+/**
+ * rmr0 from Dpar, Ketcham et al. (2007a) Fig. 6b / eq. 14 (defined for
+ * 5.5 M HNO3; 5.0 M values are converted first).
+ * @param {number} dpar µm
+ * @param {'5.5M'|'5.0M'} etchant
  */
 export function rmr0FromDpar(dpar, etchant = '5.5M') {
-  let d = dpar;
-  if (etchant === '5.0M') d = 0.9231 * dpar + 0.2515;
+  const d = dparTo55M(dpar, etchant);
   if (d <= 1.75) return 0.84;
   if (d >= 4.58) return 0;
   return 0.84 * Math.pow((4.58 - d) / 2.98, 0.21);
@@ -43,11 +62,25 @@ export function rmr0FromDpar(dpar, etchant = '5.5M') {
 export const kappaFromRmr0 = (rmr0) => 1.04 - rmr0;
 
 /**
- * Initial (unannealed) lengths from Dpar, Carlson et al. (1999) eqs. 1-2.
+ * Initial (unannealed) lengths from Dpar, Carlson et al. (1999) eqs. 1-2,
+ * which are calibrated on 5.5 M HNO3 Dpar.
  * @returns {{l0c:number, l0m:number}} c-axis projected and mean lengths, µm
  */
-export function initialLengthsFromDpar(dpar) {
-  return { l0c: 16.10 + 0.205 * dpar, l0m: 15.63 + 0.283 * dpar };
+export function initialLengthsFromDpar(dpar, etchant = '5.5M') {
+  const d = dparTo55M(dpar, etchant);
+  return { l0c: 16.10 + 0.205 * d, l0m: 15.63 + 0.283 * d };
+}
+
+/**
+ * All kinetic quantities for an apatite described by Dpar and etchant.
+ * The grain's annealing behaviour does not depend on the etchant; the
+ * etchant only changes how a measured Dpar maps onto the 5.5 M scale the
+ * calibrations use.
+ */
+export function kineticsFromDpar(dpar, etchant = '5.5M') {
+  const dpar55 = dparTo55M(dpar, etchant);
+  const rmr0 = rmr0FromDpar(dpar55);
+  return { dpar, etchant, dpar55, rmr0, kappa: kappaFromRmr0(rmr0), ...initialLengthsFromDpar(dpar55) };
 }
 
 // ---------------------------------------------------------------------------
@@ -264,15 +297,16 @@ export function presentRmrBackward(steps, model = KETCHAM2007_FC) {
  *
  * @param {{t:number,T:number}[]} path
  * @param {object} opts
- * @param {number} [opts.dpar=1.83]  µm (Durango)
+ * @param {number} [opts.dpar=1.83]  µm (Durango, 5.5 M)
+ * @param {'5.5M'|'5.0M'} [opts.etchant='5.5M'] etchant used to measure Dpar
  * @param {number} [opts.rmr0]       overrides the Dpar conversion
  * @param {number} [opts.stdDensityReduction=1] age-standard density reduction
  *        (e.g. 0.893 for zeta-calibrated Durango); 1 gives an absolute age
  */
 export function modelPath(path, opts = {}) {
-  const { dpar = 1.83, maxDt, maxDT, stdDensityReduction = 1 } = opts;
-  const rmr0 = opts.rmr0 ?? rmr0FromDpar(dpar);
-  const { l0c, l0m } = initialLengthsFromDpar(dpar);
+  const { dpar = 1.83, etchant = '5.5M', maxDt, maxDT, stdDensityReduction = 1 } = opts;
+  const rmr0 = opts.rmr0 ?? rmr0FromDpar(dpar, etchant);
+  const { l0c, l0m } = initialLengthsFromDpar(dpar, etchant);
   const steps = discretisePath(path, { maxDt, maxDT });
   const ann = new CohortAnnealer({ rmr0 });
   for (const s of steps) {

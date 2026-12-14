@@ -1,0 +1,94 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Simulation } from '../src/physics/simulation.js';
+import { HexPrismGrain } from '../src/physics/grain.js';
+import { EtchEfficiency } from '../src/physics/etching.js';
+import * as A from '../src/physics/annealing.js';
+import { makeRng, randomDirection } from '../src/physics/random.js';
+
+const close = (a, b, tol, msg) =>
+  assert.ok(Math.abs(a - b) <= tol, `${msg ?? ''} expected ${b} ± ${tol}, got ${a}`);
+
+test('hexagonal prism volume and clipping', () => {
+  const g = new HexPrismGrain({ width: 100, length: 200 });
+  close(g.volume, (Math.sqrt(3) / 2) * 100 * 100 * 200, 1e-6);
+  const rng = makeRng(3);
+  for (let i = 0; i < 500; i++) {
+    const p = g.randomPoint(rng);
+    const d = randomDirection(rng);
+    const [s0, s1] = g.clipLine(p, d);
+    assert.ok(s0 <= 0 && s1 >= 0);
+    for (const s of [s0, s1]) {
+      const q = p.map((x, a) => x + s * d[a] * 0.999999);
+      assert.ok(g.contains(q), 'clipped end inside grain');
+    }
+  }
+});
+
+test('uranium field follows the requested normal distribution', () => {
+  const sim = new Simulation({ uMean: 20, uSd: 5, voxel: 5, seed: 7 });
+  close(sim.uField.meanPpm, 20, 0.3, 'mean ppm');
+  const v = Array.from(sim.uField.values);
+  const m = v.reduce((a, b) => a + b, 0) / v.length;
+  const sd = Math.sqrt(v.reduce((a, b) => a + (b - m) ** 2, 0) / v.length);
+  close(sd, 5, 0.3, 'sd ppm');
+});
+
+test('number of tracks matches the spontaneous fission rate', () => {
+  const sim = new Simulation({ uMean: 30, uSd: 0, seed: 11 }).runPath([{ t: 50, T: 20 }, { t: 0, T: 20 }]);
+  const expected = sim.expectedFissions(50, 0);
+  // 30 ppm, ~1.73e6 µm^3 grain, 50 Myr: about 1,800 fissions
+  assert.ok(expected > 1500 && expected < 2200, `expected ${expected}`);
+  close(sim.n, expected, 4 * Math.sqrt(expected), 'Poisson count');
+});
+
+test('etch efficiency reproduces the Ketcham (2000) density curve', () => {
+  const e = new EtchEfficiency(A.initialLengthsFromDpar(1.83).l0c);
+  close(e.geometric(1), 1, 1e-9);
+  for (let rc = 0.66; rc <= 1; rc += 0.02) {
+    const modelled = e.geometric(rc) * e.efficiency(rc);
+    close(modelled, A.densityFromRc(rc), 0.07, `rc=${rc.toFixed(2)}`);
+  }
+  // non-increasing as rc falls
+  for (let rc = 0.56; rc < 1; rc += 0.01) assert.ok(e.efficiency(rc) <= e.efficiency(rc + 0.01) + 1e-12);
+});
+
+test('simulated confined MTL agrees with the Ketcham population model', () => {
+  const paths = [
+    [{ t: 31.4, T: 20 }, { t: 0, T: 20 }],
+    [{ t: 100, T: 120 }, { t: 0, T: 20 }],
+  ];
+  for (const p of paths) {
+    const sim = new Simulation({ uMean: 60, seed: 5 }).runPath(p);
+    const st = Simulation.confinedStats(sim.snapshot());
+    const ref = A.modelPath(p);
+    close(st.mtl, ref.mtl, 0.35, `MTL for ${JSON.stringify(p)}`);
+  }
+});
+
+test('snapshots of earlier steps are reproduced exactly when scrubbing back', () => {
+  const sim = new Simulation({ uMean: 30, seed: 2 });
+  const path = A.discretisePath([{ t: 40, T: 20 }, { t: 20, T: 100 }, { t: 0, T: 20 }]);
+  let mid;
+  path.forEach((s, k) => {
+    sim.advance(s.tStart, s.dt, s.T);
+    if (k === 30) mid = sim.snapshot();
+  });
+  const again = sim.snapshot(30);
+  assert.equal(again.count, mid.count);
+  assert.deepEqual(Array.from(again.length), Array.from(mid.length));
+  assert.deepEqual(Array.from(again.etchable), Array.from(mid.etchable));
+});
+
+test('etchant choice changes the Dpar scale but not the Durango kinetics', () => {
+  const a = new Simulation({ etchant: '5.5M' });
+  const b = new Simulation({ etchant: '5.0M' });
+  close(b.options.dpar, 1.71, 0.01, 'Durango Dpar at 5.0 M');
+  close(a.kinetics.rmr0, b.kinetics.rmr0, 1e-9);
+  close(a.kinetics.l0c, b.kinetics.l0c, 1e-9);
+  // The same measured Dpar means different kinetics under the two etchants
+  const k55 = A.kineticsFromDpar(2.5, '5.5M');
+  const k50 = A.kineticsFromDpar(2.5, '5.0M');
+  close(k50.dpar55, 2.559, 0.001, '5.0 M Dpar on the 5.5 M scale');
+  assert.ok(k50.rmr0 < k55.rmr0, 'a larger 5.5 M equivalent Dpar gives a smaller rmr0');
+});
