@@ -42,6 +42,10 @@ function params() {
     length: num('length'),
     uMean: Math.max(0, num('uMean')),
     uSd: Math.max(0, num('uSd')),
+    uZoning: $('uZoning').value,
+    uRim: Math.max(0, num('uRim') || 0),
+    uZoneWidth: Math.max(0.5, num('uZoneWidth') || 10),
+    uZoneShape: $('uZoneShape').value,
     seed: Math.max(1, Math.round(num('seed'))),
     etchant: $('etchant').value,
     dpar: num('dpar'),
@@ -52,6 +56,17 @@ function params() {
     segmentHighAngle: $('segment').checked,
     lengthModel: $('lengthModel').value,
   };
+}
+
+function showZoning() {
+  const z = $('uZoning').value;
+  const zoned = z !== 'none';
+  $('zoneControls').hidden = !zoned;
+  $('zoneHelp').hidden = !zoned;
+  $('uMeanLabel').textContent = zoned ? (z === 'oscillatory' ? 'U, inner bands (ppm)' : 'U core (ppm)') : 'U mean (ppm)';
+  $('uRimLabel').textContent = z === 'oscillatory' ? 'U, outer bands (ppm)' : 'U rim (ppm)';
+  $('zoneWidthRow').hidden = z === 'linear';
+  $('zoneWidthLabel').textContent = z === 'oscillatory' ? 'Band thickness (µm)' : 'Rim thickness (µm)';
 }
 
 function newSim() {
@@ -197,6 +212,8 @@ function drawSurface(slice, res) {
   };
   poly(out, { fillStyle: '#fbf7f2', strokeStyle: '#9aa0a6', lineWidth: 1 });
   ctx.fill();
+  if ($('showUMap').checked) drawUMap(ctx, slice, X, sc, [x0, x1, y0, y1], () => poly(out, {}));
+  poly(out, { strokeStyle: '#9aa0a6', lineWidth: 1 });
   ctx.stroke();
   const inner = slice.countPolygon.map((p) => slice.to2D(p));
   if (inner.length >= 3) {
@@ -231,7 +248,28 @@ function drawSurface(slice, res) {
   ctx.fillText(`${bar} µm`, w - pad, h - 12);
   ctx.textAlign = 'left';
   ctx.fillStyle = '#6b7078';
-  ctx.fillText('dots: surface intersections · dashed: counting area', pad, 12);
+  ctx.fillText(`dots: surface intersections · dashed: counting area${$('showUMap').checked ? ' · shading: U' : ''}`, pad, 12);
+}
+
+/** Shade the polished surface by U concentration (light grey = low, dark = high). */
+function drawUMap(ctx, slice, X, sc, [x0, x1, y0, y1], clipPath) {
+  const field = state.sim.uField;
+  const hi = field.maxPpm;
+  if (!(hi > 0)) return;
+  const cell = Math.max(Math.max(x1 - x0, y1 - y0) / 160, Math.min(field.voxel, field.zoning === 'none' ? field.voxel : field.width) / 2);
+  const o = slice.n.map((x) => x * slice.d);
+  ctx.save();
+  clipPath();
+  ctx.clip();
+  for (let a = x0; a < x1; a += cell)
+    for (let b = y0; b < y1; b += cell) {
+      const p = [0, 1, 2].map((q) => o[q] + (a + cell / 2) * slice.u[q] + (b + cell / 2) * slice.v[q]);
+      const f = field.ppmAt(p) / hi;
+      ctx.fillStyle = `rgba(214,170,60,${(0.08 + 0.5 * f).toFixed(3)})`;
+      const [px, py] = X([a, b + cell]);
+      ctx.fillRect(px, py, cell * sc + 0.6, cell * sc + 0.6);
+    }
+  ctx.restore();
 }
 
 function drawSemiHist(res) {
@@ -508,6 +546,10 @@ $('startAge').onchange = () => {
   state.path = state.path.map((n) => ({ t: (n.t / old) * a, T: n.T }));
   rebuild();
 };
+for (const id of ['uZoning', 'uRim', 'uZoneWidth', 'uZoneShape']) $(id).onchange = () => {
+  showZoning();
+  rebuild();
+};
 for (const id of ['width', 'length', 'uMean', 'uSd', 'seed', 'dpar', 'l0c', 'kinetics-src', 'minLength', 'collapseLength', 'segment', 'lengthModel']) $(id).onchange = rebuild;
 let prevEtchant = $('etchant').value;
 $('etchant').onchange = () => {
@@ -545,6 +587,7 @@ $('mineral').onchange = () => {
 };
 for (const id of ['showSlice', 'sliceAngle', 'sliceOffset', 'sliceMargin']) $(id).oninput = () => !state.playing && render();
 $('showGhost').onchange = render;
+$('showUMap').onchange = render;
 window.addEventListener('resize', () => render());
 window.addEventListener('keydown', (e) => {
   if (e.code === 'Space' && e.target.tagName !== 'INPUT') {
@@ -556,4 +599,5 @@ window.addEventListener('keydown', (e) => {
 // expose for debugging in the console
 window.trackmodel = state;
 
+showZoning();
 setMode('path');

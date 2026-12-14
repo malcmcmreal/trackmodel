@@ -34,7 +34,13 @@ Tracks are grouped into cohorts, one per time step. Each step converts a cohort'
 `src/physics/simulation.js` simulates one grain:
 
 - **Grain**: a hexagonal prism (default 100 µm across flats, 200 µm along c) with c along z.
-- **Uranium**: voxels (default 10 µm) each get a concentration drawn from a normal distribution (default 10 ± 2 ppm, truncated at 0). Setting the spread to 0 gives a homogeneous grain. Zoning can be added later as another field type.
+- **Uranium**: voxels (default 10 µm) each get a concentration drawn from a normal distribution (default 10 ± 2 ppm, truncated at 0). Setting the spread to 0 gives a homogeneous grain.
+- **Uranium zoning** (`uZoning`): zones are shells parallel to the crystal faces, set by a point's depth below the surface. `'concentric'` shells follow all faces; `'radial'` shells follow the prism faces only, so zones are hexagonal tubes around c. Styles:
+  - `'coreRim'`: `uRim` within `uZoneWidth` µm of the surface, `uMean` (the core) inside
+  - `'linear'`: linear from `uRim` at the surface to `uMean` at the centre
+  - `'oscillatory'`: bands `uZoneWidth` µm thick, alternating `uRim` (outermost) and `uMean`
+
+  The normal spread is added on top as voxel noise. Zone edges are sharp (evaluated exactly, not on the voxel grid), and fission sites follow the zoned U. A slice's U is measured on the surface, but its semi-tracks come from U within about one track length of it, so a slice just inside a U-rich rim gives an age that is too old and one just inside a U-poor zone an age that is too young. For example, a 20 ppm core with a 10 µm, 150 ppm rim, held at 20 °C for 50 Myr, gives slice ages of 45–47 Ma through the core but 103 Ma for a prism slice 10 µm below the face.
 - **Track formation**: in each time step the number of new tracks is Poisson distributed with mean λf · N(238U) · (e^{λt0} − e^{λt1}) / λ. Each track has a U-weighted position, an isotropic direction and joins that step's cohort. `trackScale` lets one simulated track stand for several real ones when counts get large.
 - **Annealing**: each track's length is l(rc · l0,c, θ) from its cohort's rc and its angle θ to c. Tracks are centred on the fission site and clipped where they leave the grain.
 - **Short tracks**: tracks shorter than 2.18 µm are never observed. That is the minimum detectable length used by AFTSolve (Ketcham et al. 2003), the shortest of over 38,000 tracks in Carlson et al. (1999). Between 2.18 and 4 µm a track's chance of still being seen falls steeply (cubically), because highly annealed high-angle tracks break up by segmentation rather than linger as short tracks (Ketcham et al. 1999). Both limits are adjustable in the app.

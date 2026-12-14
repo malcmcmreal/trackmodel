@@ -12,7 +12,7 @@
 
 import { discretisePath, reducedStdDev } from './annealing.js';
 import { LAMBDA_238_TOTAL, LAMBDA_238_FISSION, DURANGO, KETCHAM2007_FC } from './constants.js';
-import { HexPrismGrain, NormalUField, u238AtomsPerUm3 } from './grain.js';
+import { HexPrismGrain, UField, u238AtomsPerUm3 } from './grain.js';
 import { makeMineral } from './minerals.js';
 import { makeRng, poisson, randomDirection, normal } from './random.js';
 
@@ -34,6 +34,11 @@ const DEFAULTS = {
   length: 200, // µm, along c
   uMean: 10, // ppm
   uSd: 2, // ppm, voxel-to-voxel spread
+  // Uranium zoning (see UField in grain.js). uMean is the core U when zoned.
+  uZoning: 'none', // 'none' | 'coreRim' | 'linear' | 'oscillatory'
+  uRim: 10, // ppm, rim U (outermost band for oscillatory zoning)
+  uZoneWidth: 10, // µm, rim thickness (coreRim) or band thickness (oscillatory)
+  uZoneShape: 'concentric', // 'concentric' (all faces) | 'radial' (prism faces only)
   voxel: 10, // µm
   etchant: '5.5M',
   kinetics: 'durango', // 'durango' = fitted Durango rmr0, κ (Ketcham et al. 2007a Table 5a); 'dpar' = from Dpar
@@ -64,7 +69,16 @@ export class Simulation {
     this.options = o;
     this.rng = makeRng(o.seed);
     this.grain = new HexPrismGrain({ width: o.width, length: o.length });
-    this.uField = new NormalUField(this.grain, { mean: o.uMean, sd: o.uSd, voxel: o.voxel, rng: this.rng });
+    this.uField = new UField(this.grain, {
+      mean: o.uMean,
+      sd: o.uSd,
+      voxel: o.voxel,
+      rng: this.rng,
+      zoning: o.uZoning,
+      rim: o.uRim,
+      width: o.uZoneWidth,
+      zoneShape: o.uZoneShape,
+    });
     this.mineral = makeMineral(o);
     this.kinetics = this.mineral.kinetics;
     this.etch = this.mineral.etch;
