@@ -6,6 +6,7 @@ import { kineticsFromDpar } from '../physics/annealing.js';
 import { MONAZITE } from '../physics/monazite.js';
 import { ZIRCON, ZIRCON_MODELS } from '../physics/zircon.js';
 import { Slice } from '../physics/slice.js';
+import { makeRng } from '../physics/random.js';
 import { Axes, TTEditor, fitCanvas } from './plots.js';
 import { GrainView, ramp } from './view3d.js';
 
@@ -239,23 +240,8 @@ function drawSurface(slice, res) {
     ctx.stroke();
     ctx.setLineDash([]);
   }
-  if (res) {
-    const by = $('colorBy').value;
-    for (const s of res.semis) {
-      const rcMin = state.sim.mineral.rcMin;
-      const v = by === 'rc' ? (s.rc - rcMin) / (1 - rcMin) : by === 'len' ? s.length / 17 : s.birth / state.startAge;
-      const a = X(s.p);
-      const b = X(s.e);
-      ctx.strokeStyle = s.inArea ? ramp(v) : 'rgba(150,150,150,0.5)';
-      ctx.lineWidth = 1.3;
-      ctx.beginPath();
-      ctx.moveTo(a[0], a[1]);
-      ctx.lineTo(b[0], b[1]);
-      ctx.stroke();
-      ctx.fillStyle = s.inArea ? '#1d1f22' : '#aaa';
-      ctx.fillRect(a[0] - 1, a[1] - 1, 2, 2);
-    }
-  }
+  let note = '';
+  if (res) note = drawSemis(ctx, X, res, inner);
   // scale bar
   const bar = [10, 20, 50, 100].find((b) => b * sc > 40) || 100;
   ctx.fillStyle = '#1d1f22';
@@ -266,6 +252,97 @@ function drawSurface(slice, res) {
   ctx.textAlign = 'left';
   ctx.fillStyle = '#6b7078';
   ctx.fillText(`dots: surface intersections · dashed: counting area${$('showUMap').checked ? ' · shading: U' : ''}`, pad, 12);
+  if (note) ctx.fillText(note, pad, 26);
+}
+
+const MAX_DRAWN_SEMIS = 60000;
+
+function pointInPolygon([x, y], poly) {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, yi] = poly[i];
+    const [xj, yj] = poly[j];
+    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+/**
+ * Draw semi-tracks at the true surface density. When each simulated track
+ * stands for `scale` real tracks, every simulated semi-track inside the
+ * counting area is drawn together with scale − 1 stand-ins: each borrows the
+ * shape of a randomly chosen simulated semi-track and sits within about one
+ * track spacing of the original, so U zoning patterns are kept.
+ */
+function drawSemis(ctx, X, res, inner) {
+  const by = $('colorBy').value;
+  const rcMin = state.sim.mineral.rcMin;
+  const colour = (s) => ramp(by === 'rc' ? (s.rc - rcMin) / (1 - rcMin) : by === 'len' ? s.length / 17 : s.birth / state.startAge);
+  const scale = state.sim.options.trackScale;
+  const inArea = res.semis.filter((s) => s.inArea);
+  const outside = res.semis.filter((s) => !s.inArea);
+  const wanted = inArea.length * scale;
+  const keep = Math.min(1, MAX_DRAWN_SEMIS / Math.max(1, wanted));
+  const spacing = Math.sqrt(res.area / Math.max(1, inArea.length));
+  const rng = makeRng(12345);
+  const nb = 16;
+  const bins = Array.from({ length: nb }, () => []);
+  const binOf = (s) => {
+    const v = by === 'rc' ? (s.rc - rcMin) / (1 - rcMin) : by === 'len' ? s.length / 17 : s.birth / state.startAge;
+    return Math.max(0, Math.min(nb - 1, Math.floor(v * nb)));
+  };
+  let drawn = 0;
+  for (const s of inArea) {
+    for (let k = 0; k < scale; k++) {
+      if (keep < 1 && rng() > keep) continue;
+      let p = s.p;
+      let shape = s;
+      if (k > 0) {
+        shape = inArea[Math.floor(rng() * inArea.length)];
+        p = [s.p[0] + (rng() - 0.5) * spacing, s.p[1] + (rng() - 0.5) * spacing];
+        if (inner.length >= 3 && !pointInPolygon(p, inner)) continue;
+      }
+      const e = [p[0] + shape.e[0] - shape.p[0], p[1] + shape.e[1] - shape.p[1]];
+      bins[binOf(shape)].push(p, e);
+      drawn++;
+    }
+  }
+  const dense = drawn > 5000;
+  ctx.lineWidth = dense ? 0.7 : 1.3;
+  bins.forEach((list, b) => {
+    if (!list.length) return;
+    ctx.strokeStyle = ramp((b + 0.5) / nb);
+    ctx.beginPath();
+    for (let i = 0; i < list.length; i += 2) {
+      const a = X(list[i]);
+      const c = X(list[i + 1]);
+      ctx.moveTo(a[0], a[1]);
+      ctx.lineTo(c[0], c[1]);
+    }
+    ctx.stroke();
+  });
+  if (!dense) {
+    ctx.fillStyle = '#1d1f22';
+    for (const list of bins) for (let i = 0; i < list.length; i += 2) {
+      const a = X(list[i]);
+      ctx.fillRect(a[0] - 1, a[1] - 1, 2, 2);
+    }
+  }
+  // tracks outside the counting area, faint and not scaled
+  ctx.strokeStyle = 'rgba(150,150,150,0.5)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (const s of outside) {
+    const a = X(s.p);
+    const c = X(s.e);
+    ctx.moveTo(a[0], a[1]);
+    ctx.lineTo(c[0], c[1]);
+  }
+  ctx.stroke();
+  void colour;
+  if (scale <= 1) return '';
+  const shown = keep < 1 ? `, showing ${Math.round(keep * 100)}% of them` : '';
+  return `drawn at true density (${Math.round(wanted).toLocaleString()} semi-tracks${shown})`;
 }
 
 /** Shade the polished surface by U concentration (light grey = low, dark = high). */
