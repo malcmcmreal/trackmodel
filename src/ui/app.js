@@ -256,7 +256,7 @@ function drawUMap(ctx, slice, X, sc, [x0, x1, y0, y1], clipPath) {
   const field = state.sim.uField;
   const hi = field.maxPpm;
   if (!(hi > 0)) return;
-  const cell = Math.max(Math.max(x1 - x0, y1 - y0) / 160, Math.min(field.voxel, field.zoning === 'none' ? field.voxel : field.width) / 2);
+  const cell = Math.max(Math.max(x1 - x0, y1 - y0) / 160, field.zoning === 'none' ? field.voxel / 2 : Math.min(field.voxel, field.width) / 4);
   const o = slice.n.map((x) => x * slice.d);
   ctx.save();
   clipPath();
@@ -576,9 +576,9 @@ $('mineral').onchange = () => {
   $('l0c').value = '';
   const set = (id, v) => ($(id).value = v);
   if (mz) {
-    set('uMean', 2000); set('uSd', 300); set('width', 80); set('length', 120);
+    set('uMean', 2000); set('uRim', 8000); set('uSd', 300); set('width', 80); set('length', 120);
   } else {
-    set('uMean', 20); set('uSd', 4); set('width', 100); set('length', 200);
+    set('uMean', 20); set('uRim', 80); set('uSd', 4); set('width', 100); set('length', 200);
   }
   $('subtitle').textContent = mz
     ? 'Fission track formation and annealing in a single monazite grain · Jones et al. (2021)'

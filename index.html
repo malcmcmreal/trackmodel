@@ -50,7 +50,7 @@
           </label>
         </div>
         <label>U spread, 1σ (ppm) <input id="uSd" type="number" value="4" min="0" max="10000" step="0.1" /></label>
-        <div class="help" id="zoneHelp" hidden>Zones are shells parallel to the crystal faces. The spread adds voxel-to-voxel noise on top. Semi-tracks on a slice come from U within about 8 µm of either side of the surface, so a slice near a zone boundary gives a biased age.</div>
+        <div class="help" id="zoneHelp" hidden>Zones are shells parallel to the crystal faces. The spread adds voxel-to-voxel noise on top. Semi-tracks on a slice come from U within half a track length (about 8 µm in apatite) of either side of the surface, so a slice near a zone boundary gives a biased age.</div>
         <label>Random seed <input id="seed" type="number" value="1" min="1" step="1" /></label>
       </section>
 
