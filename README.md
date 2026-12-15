@@ -8,7 +8,7 @@ The plan:
 
 1. **Physics core** (done): Ketcham et al. (2007) annealing for Durango apatite, with equivalent-time stepping so tracks anneal correctly along any time–temperature path.
 2. **3D grain and track simulation** (done): a grain with normally distributed U that produces spontaneous fission tracks through time, each with a birth time and an orientation to the c-axis.
-3. **Interactive GUI** (done): scrub through time with a live temperature slider or a drawn t–T path, and watch tracks accumulate and anneal alongside a live confined mean track length (MTL) plot.
+3. **Interactive GUI** (done): scrub through time along a drawn t–T path, and watch tracks accumulate and anneal alongside a live confined mean track length (MTL) plot.
 4. **Polished slice** (done): pick a slice plane to see semi-track lengths, track counts, surface density and apparent age.
 
 ## Physics core
@@ -27,7 +27,7 @@ The plan:
 
 Durango defaults: rmr0 = 0.79757 and κ = 0.22127, fitted directly to Durango in Ketcham et al. (2007a) Table 5a. These reproduce the paper's index temperatures (TF,10 = 112.7 °C, TA,10 = 132.6 °C) to within 0.1 °C. Dpar = 1.83 µm sets l0,c = 16.48 µm and l0,m = 16.15 µm. Choosing "From Dpar" uses the generic Dpar conversion instead, which gives rmr0 = 0.826 for Durango and anneals about 10 °C too easily.
 
-Tracks are grouped into cohorts, one per time step. Each step converts a cohort's current reduced length into the equivalent time at the new temperature, adds the step, and re-evaluates. This forward form is what lets a temperature slider drive the model live. It is cross-checked against the classic youngest-first algorithm used by AFTSolve/HeFTy, pyFTracks and Thermochron.jl.
+Tracks are grouped into cohorts, one per time step. Each step converts a cohort's current reduced length into the equivalent time at the new temperature, adds the step, and re-evaluates. This forward form lets the model step through a t–T path one increment at a time. It is cross-checked against the classic youngest-first algorithm used by AFTSolve/HeFTy, pyFTracks and Thermochron.jl.
 
 ## Grain and track simulation
 
@@ -105,14 +105,13 @@ Choose **Zircon** in the app, or pass `mineral: 'zircon'` to `Simulation` (`src/
   - Tracks are isotropic. Zircon's anisotropic etching and annealing are not modelled.
   - Kinetics are zero-damage. Radiation damage, which makes zircon anneal at lower temperatures (Rahn et al. 2004), is not included.
   - Individual track lengths have a reduced SD of 0.07 (about 0.8 µm).
-- **In the app**: choosing zircon switches to a 300 ppm grain and a t–T path through the zircon partial annealing zone. The t–T plot and the temperature slider extend to 500 °C.
+- **In the app**: choosing zircon switches to a 300 ppm grain and a t–T path through the zircon partial annealing zone. The t–T plot extends to 500 °C.
 
 ## Using the app
 
 `index.html` and `src/` are plain ES modules with no build step or dependencies. Serve the folder with any static server (for example `python3 -m http.server`) and open it in a browser.
 
 - **Draw t–T path**: click the t–T plot to add a point, drag points to move them, and double-click to delete. The model reruns as you edit. Press play (or space) to watch the history unfold, or drag the time bar.
-- **Live slider**: set the temperature with the slider while time runs forward. Pause, drag the time bar back, and press play to branch a new history from that point.
 - **Readouts**: tracks formed and etchable, confined MTL ± SD (length-weighted), and the Ketcham pooled model age the grain would give if sampled at that moment. When the expected number of tracks exceeds 20,000, each drawn track stands for several real ones and the counts are scaled back up.
 - **Kinetics**: choose 5.0 M or 5.5 M HNO3, set Dpar, or enter your own lab's l0,c.
 - **Polished slice**: set the angle to c and the position of the surface. The plan view shows the semi-tracks as they would appear looking down on the surface. The histogram shows semi-track lengths, and the readouts give the count, density, slice U and slice age.
