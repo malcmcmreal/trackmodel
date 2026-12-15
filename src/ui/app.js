@@ -35,7 +35,6 @@ const TMAX = { apatite: 200, monazite: 200, zircon: 500 };
 const timeColour = (t) => timeRamp(t / state.startAge);
 
 const state = {
-  mode: 'path',
   startAge: 100,
   path: DEFAULT_PATH.map((n) => ({ ...n })),
   sim: null,
@@ -132,47 +131,6 @@ function runPathMode() {
   state.k = state.series.length - 1;
   setupScrubber();
   render();
-}
-
-function resetSliderMode() {
-  state.sim = newSim();
-  state.series = [];
-  state.k = -1;
-  setupScrubber();
-  render();
-}
-
-/** Slider mode: rebuild the simulation up to step k (used after scrubbing back). */
-function truncateTo(k) {
-  const old = state.sim;
-  const sim = newSim();
-  for (let j = 0; j <= k; j++) {
-    const s = old.steps[j];
-    sim.advance(s.tStart, s.dt, s.T);
-  }
-  state.sim = sim;
-  state.series = state.series.slice(0, k + 1);
-}
-
-function sliderAdvance(myr) {
-  const sim = state.sim;
-  if (state.k < sim.steps.length - 1) truncateTo(state.k);
-  const T = parseFloat($('temp').value);
-  const dtNom = stepSize();
-  let remaining = myr;
-  while (remaining > 1e-12) {
-    const t0 = sim.time ?? state.startAge;
-    if (t0 <= 1e-9) {
-      stop();
-      break;
-    }
-    const dt = Math.min(dtNom, remaining, t0);
-    sim.advance(t0, dt, T);
-    state.series.push(sim.statsAt());
-    remaining -= dt;
-  }
-  state.k = state.series.length - 1;
-  setupScrubber();
 }
 
 // ---------------------------------------------------------------------------
@@ -453,23 +411,9 @@ function render() {
 
   // t–T plot
   tt.setRange(state.startAge, TMAX[sim.mineral.id] ?? 200);
-  tt.editable = state.mode === 'path';
   tt.timeColour = timeColour;
   tt.path = state.path;
-  if (state.mode === 'slider') {
-    const t = [state.startAge];
-    const T = [series.length ? series[0].T : parseFloat($('temp').value)];
-    for (const s of series) {
-      t.push(s.time);
-      T.push(s.T);
-    }
-    tt.history = { t, T };
-    const cur = k >= 0 ? series[k] : null;
-    tt.marker = cur ? { t: cur.time, T: cur.T } : { t: state.startAge, T: parseFloat($('temp').value) };
-  } else {
-    tt.history = null;
-    tt.marker = k >= 0 ? { t: series[k].time, T: series[k].T } : null;
-  }
+  tt.marker = k >= 0 ? { t: series[k].time, T: series[k].T } : null;
   tt.draw();
 
   // MTL through time
@@ -482,9 +426,7 @@ function render() {
   const ys = series.map((s) => (s.confined >= 5 ? s.mtl : null));
   const lo = series.map((s) => Math.max(mtlAxes.y0, s.mtl - s.sd));
   const hi = series.map((s) => Math.min(mtlAxes.y1, s.mtl + s.sd));
-  if (state.mode === 'path') {
-    a.line(xs, ys, { color: '#d6d7d2', width: 1.5 });
-  }
+  a.line(xs, ys, { color: '#d6d7d2', width: 1.5 });
   const upto = k + 1;
   const first = ys.findIndex((y) => y != null);
   if (first >= 0 && first < upto) a.band(xs, lo, hi, { from: first, to: upto, color: 'rgba(29,31,34,0.07)' });
@@ -606,23 +548,18 @@ function frame(ts) {
   if (!state.playing) return;
   const dtSec = lastFrame ? Math.min(0.1, (ts - lastFrame) / 1000) : 0;
   lastFrame = ts;
-  if (state.mode === 'path') {
-    // play through at about 8 s for the whole history
-    const stepsPerSec = state.series.length / 8;
-    state.kf = (state.kf ?? state.k) + stepsPerSec * dtSec;
-    state.k = Math.min(state.series.length - 1, Math.floor(state.kf));
-    if (state.k >= state.series.length - 1) stop();
-    $('scrub').value = state.k;
-  } else {
-    sliderAdvance(parseFloat($('speed').value) * dtSec);
-  }
+  // play through at about 8 s for the whole history
+  const stepsPerSec = state.series.length / 8;
+  state.kf = (state.kf ?? state.k) + stepsPerSec * dtSec;
+  state.k = Math.min(state.series.length - 1, Math.floor(state.kf));
+  if (state.k >= state.series.length - 1) stop();
+  $('scrub').value = state.k;
   render();
   if (state.playing) requestAnimationFrame(frame);
 }
 
 function play() {
-  if (state.mode === 'path' && state.k >= state.series.length - 1) state.k = 0;
-  if (state.mode === 'slider' && state.sim.time !== null && state.sim.time <= 1e-9 && state.k >= state.series.length - 1) return;
+  if (state.k >= state.series.length - 1) state.k = 0;
   state.kf = state.k;
   state.playing = true;
   lastFrame = 0;
@@ -651,39 +588,20 @@ function onPathChange(path, { dragging = false } = {}) {
 function rebuild() {
   stop();
   showKinetics();
-  if (state.mode === 'path') runPathMode();
-  else resetSliderMode();
+  runPathMode();
 }
 
-function setMode(mode) {
-  state.mode = mode;
-  $('mode-path').classList.toggle('on', mode === 'path');
-  $('mode-slider').classList.toggle('on', mode === 'slider');
-  $('slider-box').hidden = mode !== 'slider';
-  $('path-help').hidden = mode !== 'path';
-  rebuild();
-}
-
-$('mode-path').onclick = () => setMode('path');
-$('mode-slider').onclick = () => setMode('slider');
 $('play').onclick = () => (state.playing ? stop() : play());
 $('reset').onclick = () => {
   stop();
-  if (state.mode === 'slider') resetSliderMode();
-  else {
-    state.k = 0;
-    setupScrubber();
-    render();
-  }
+  state.k = 0;
+  setupScrubber();
+  render();
 };
 $('scrub').oninput = () => {
   stop();
   state.k = parseInt($('scrub').value, 10);
   render();
-};
-$('temp').oninput = () => {
-  $('tempOut').textContent = `${$('temp').value} °C`;
-  if (!state.playing) render();
 };
 $('startAge').onchange = () => {
   const a = Math.max(1, parseFloat($('startAge').value) || 100);
@@ -725,9 +643,6 @@ $('mineral').onchange = () => {
     const base = zr ? ZIRCON_PATH : DEFAULT_PATH;
     state.path = base.map((n) => ({ t: (n.t / 100) * state.startAge, T: n.T }));
   }
-  $('temp').max = TMAX[m];
-  if (parseFloat($('temp').value) > TMAX[m]) $('temp').value = TMAX[m];
-  $('tempOut').textContent = `${$('temp').value} °C`;
   $('monazite-only').hidden = !mz;
   $('zircon-only').hidden = !zr;
   $('apatite-only').hidden = m !== 'apatite';
@@ -765,4 +680,4 @@ window.addEventListener('keydown', (e) => {
 window.trackmodel = state;
 
 showZoning();
-setMode('path');
+rebuild();

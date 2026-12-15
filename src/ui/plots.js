@@ -235,7 +235,7 @@ export class TTEditor {
     this.onChange = onChange;
     this.editable = true;
     this.path = [];
-    this.history = null; // {t[], T[]} for slider mode
+    this.history = null;
     this.marker = null; // {t, T}
     this.axes = new Axes(canvas, { x0: 100, x1: 0, y0: 0, y1: 200, xlabel: 'Time (Ma)', ylabel: 'Temperature (°C)', invertY: true });
     this.drag = -1;
