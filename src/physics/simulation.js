@@ -328,6 +328,7 @@ export class Simulation {
   static confinedStats(snap, { binWidth = 0.25, maxLength = 20 } = {}) {
     const nb = Math.ceil(maxLength / binWidth);
     const hist = new Float64Array(nb);
+    const birthSum = new Float64Array(nb); // weighted sum of formation ages per bin
     let w = 0;
     let s = 0;
     let s2 = 0;
@@ -340,12 +341,16 @@ export class Simulation {
       s += wi * l;
       s2 += wi * l * l;
       count++;
-      hist[Math.min(nb - 1, Math.floor(l / binWidth))] += wi;
+      const b = Math.min(nb - 1, Math.floor(l / binWidth));
+      hist[b] += wi;
+      if (snap.birth) birthSum[b] += wi * snap.birth[i];
     }
+    // weighted mean age (Ma) at which the tracks in each bin formed
+    const birth = Array.from(hist, (h, b) => (h > 0 ? birthSum[b] / h : null));
     const mtl = w ? s / w : 0;
     const sd = w ? Math.sqrt(Math.max(0, s2 / w - mtl * mtl)) : 0;
     if (w) for (let b = 0; b < nb; b++) hist[b] /= w;
-    return { mtl, sd, count, binWidth, hist: Array.from(hist) };
+    return { mtl, sd, count, binWidth, hist: Array.from(hist), birth };
   }
 
 }

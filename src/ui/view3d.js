@@ -16,6 +16,19 @@ export function ramp(t) {
   return `rgb(${c[0]},${c[1]},${c[2]})`;
 }
 
+// Formation-time colours (magma-like, light end trimmed so lines stay visible on white).
+// f = age / start age: 1 = oldest (dark purple), 0 = present day (coral).
+const TIME_RAMP = [
+  [251, 135, 97], [229, 80, 100], [181, 54, 122], [129, 37, 129], [79, 18, 123], [28, 16, 68],
+];
+export function timeRamp(f) {
+  const x = Math.max(0, Math.min(1, f)) * (TIME_RAMP.length - 1);
+  const i = Math.min(TIME_RAMP.length - 2, Math.floor(x));
+  const g = x - i;
+  const c = TIME_RAMP[i].map((v, k) => Math.round(v + (TIME_RAMP[i + 1][k] - v) * g));
+  return `rgb(${c[0]},${c[1]},${c[2]})`;
+}
+
 const NBINS = 24;
 
 export class GrainView {
@@ -179,7 +192,7 @@ export class GrainView {
     ctx.lineWidth = 1.2;
     bins.forEach((list, b) => {
       if (!list.length) return;
-      ctx.strokeStyle = ramp((b + 0.5) / NBINS);
+      ctx.strokeStyle = this.colorBy === 'age' ? timeRamp((b + 0.5) / NBINS) : ramp((b + 0.5) / NBINS);
       ctx.beginPath();
       for (const i of list) {
         const p = P(seg[i * 6], seg[i * 6 + 1], seg[i * 6 + 2]);
