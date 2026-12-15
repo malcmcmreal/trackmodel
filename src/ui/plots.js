@@ -141,6 +141,56 @@ export class Axes {
     c.restore();
   }
 
+  /** Polyline whose colour changes along its length: colourAt(x) gives each segment's colour. */
+  gradientLine(xs, ys, colourAt, { width = 2.2, from = 0, to = xs.length, sub = 1 } = {}) {
+    const c = this.ctx;
+    c.save();
+    c.lineWidth = width;
+    c.lineCap = 'round';
+    for (let i = Math.max(from, 0); i < to - 1; i++) {
+      if (ys[i] == null || ys[i + 1] == null || Number.isNaN(ys[i]) || Number.isNaN(ys[i + 1])) continue;
+      // split long segments so the colour follows time smoothly
+      for (let j = 0; j < sub; j++) {
+        const f0 = j / sub;
+        const f1 = (j + 1) / sub;
+        const xa = xs[i] + (xs[i + 1] - xs[i]) * f0;
+        const xb = xs[i] + (xs[i + 1] - xs[i]) * f1;
+        const ya = ys[i] + (ys[i + 1] - ys[i]) * f0;
+        const yb = ys[i] + (ys[i + 1] - ys[i]) * f1;
+        c.strokeStyle = colourAt((xa + xb) / 2);
+        c.beginPath();
+        c.moveTo(this.px(xa), this.py(ya));
+        c.lineTo(this.px(xb), this.py(yb));
+        c.stroke();
+      }
+    }
+    c.restore();
+  }
+
+  /** Small horizontal colour bar with end labels, drawn at the top right of the plot area. */
+  colourBar(colourAt, x0, x1, { label = '', width = 90, bottom = false } = {}) {
+    const c = this.ctx;
+    const right = this.w - this.pad.r - 8;
+    const top = bottom ? this.h - this.pad.b - 40 : this.pad.t + 6;
+    const left = right - width;
+    c.save();
+    for (let i = 0; i < width; i++) {
+      c.fillStyle = colourAt(x0 + ((x1 - x0) * (i + 0.5)) / width);
+      c.fillRect(left + i, top + 14, 1.2, 7);
+    }
+    c.strokeStyle = 'rgba(0,0,0,0.25)';
+    c.strokeRect(left, top + 14, width, 7);
+    c.fillStyle = '#6b7078';
+    c.font = '10px system-ui, sans-serif';
+    c.textBaseline = 'top';
+    c.textAlign = 'left';
+    c.fillText(`${x0} Ma`, left, top + 23);
+    c.textAlign = 'right';
+    c.fillText(`${x1} Ma`, right, top + 23);
+    if (label) c.fillText(label, right, top);
+    c.restore();
+  }
+
   band(xs, lo, hi, { color = 'rgba(42,111,219,0.12)', from = 0, to = xs.length } = {}) {
     const c = this.ctx;
     if (to - from < 2) return;
@@ -281,28 +331,30 @@ export class TTEditor {
     c.fillStyle = 'rgba(208,88,44,0.07)';
     c.fillRect(a.px(a.x0), a.py(paz.lo), a.px(0) - a.px(a.x0), a.py(paz.hi) - a.py(paz.lo));
     a.text(paz.label, a.px(a.x0) + 6, a.py(paz.lo) + 3, { color: 'rgba(208,88,44,0.6)', font: '11px system-ui' });
+    const col = this.timeColour || (() => '#2a6fdb');
     if (this.history && this.history.t.length) {
-      a.line(this.history.t, this.history.T, { color: '#2a6fdb', width: 2 });
+      a.gradientLine(this.history.t, this.history.T, col, { width: 3 });
     }
     if (this.editable && this.path.length) {
-      a.line(this.path.map((n) => n.t), this.path.map((n) => n.T), { color: '#2a6fdb', width: 2 });
+      a.gradientLine(this.path.map((n) => n.t), this.path.map((n) => n.T), col, { width: 3, sub: 40 });
       for (const n of this.path) {
         c.beginPath();
         c.arc(a.px(n.t), a.py(n.T), 5, 0, 2 * Math.PI);
-        c.fillStyle = '#fff';
+        c.fillStyle = col(n.t);
         c.fill();
-        c.strokeStyle = '#2a6fdb';
-        c.lineWidth = 2;
+        c.strokeStyle = '#1d1f22';
+        c.lineWidth = 1.5;
         c.stroke();
       }
     }
     if (this.marker) {
-      a.vline(this.marker.t);
+      a.vline(this.marker.t, '#1d1f22');
       c.beginPath();
       c.arc(a.px(this.marker.t), a.py(this.marker.T), 4, 0, 2 * Math.PI);
-      c.fillStyle = '#d0582c';
+      c.fillStyle = '#1d1f22';
       c.fill();
     }
     a.unclip();
+    if (this.timeColour) a.colourBar(this.timeColour, a.x0, 0, { label: 'colour = time', bottom: true });
   }
 }

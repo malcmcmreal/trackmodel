@@ -8,7 +8,7 @@ import { ZIRCON, ZIRCON_MODELS } from '../physics/zircon.js';
 import { Slice } from '../physics/slice.js';
 import { makeRng } from '../physics/random.js';
 import { Axes, TTEditor, fitCanvas } from './plots.js';
-import { GrainView, ramp } from './view3d.js';
+import { GrainView, ramp, timeRamp } from './view3d.js';
 
 const $ = (id) => document.getElementById(id);
 const MAX_TRACKS = 20000; // simulated tracks; above this each one stands for several
@@ -30,6 +30,9 @@ const ZIRCON_PATH = [
   { t: 0, T: 15 },
 ];
 const TMAX = { apatite: 200, monazite: 200, zircon: 500 };
+
+/** Colour for an age in Ma, shared by the t–T path, MTL curve, histogram and age-coloured tracks. */
+const timeColour = (t) => timeRamp(t / state.startAge);
 
 const state = {
   mode: 'path',
@@ -334,7 +337,7 @@ function drawSemis(ctx, X, res, inner, slice) {
   ctx.lineWidth = dense ? 0.7 : 1.3;
   bins.forEach((list, b) => {
     if (!list.length) return;
-    ctx.strokeStyle = ramp((b + 0.5) / nb);
+    ctx.strokeStyle = by === 'age' ? timeRamp((b + 0.5) / nb) : ramp((b + 0.5) / nb);
     ctx.beginPath();
     for (let i = 0; i < list.length; i += 2) {
       const a = X(list[i]);
@@ -451,6 +454,7 @@ function render() {
   // t–T plot
   tt.setRange(state.startAge, TMAX[sim.mineral.id] ?? 200);
   tt.editable = state.mode === 'path';
+  tt.timeColour = timeColour;
   tt.path = state.path;
   if (state.mode === 'slider') {
     const t = [state.startAge];
@@ -479,38 +483,71 @@ function render() {
   const lo = series.map((s) => Math.max(mtlAxes.y0, s.mtl - s.sd));
   const hi = series.map((s) => Math.min(mtlAxes.y1, s.mtl + s.sd));
   if (state.mode === 'path') {
-    a.line(xs, ys, { color: '#b9c9ea', width: 1.5 });
+    a.line(xs, ys, { color: '#d6d7d2', width: 1.5 });
   }
   const upto = k + 1;
   const first = ys.findIndex((y) => y != null);
-  if (first >= 0 && first < upto) a.band(xs, lo, hi, { from: first, to: upto });
-  a.line(xs, ys, { to: upto });
-  if (k >= 0) a.vline(series[k].time);
+  if (first >= 0 && first < upto) a.band(xs, lo, hi, { from: first, to: upto, color: 'rgba(29,31,34,0.07)' });
+  a.gradientLine(xs, ys, timeColour, { to: upto, width: 2.6 });
+  if (k >= 0) a.vline(series[k].time, '#1d1f22');
   a.unclip();
+  a.colourBar(timeColour, state.startAge, 0, { label: 'colour = time' });
 
   // Histogram
-  const h = histAxes;
-  h.begin();
-  let st = null;
-  if (snap) st = Simulation.confinedStats(snap, { binWidth: 0.5 });
-  const ymax = st ? Math.max(0.1, ...st.hist) * 1.15 : 0.2;
-  h.y1 = Math.ceil(ymax * 20) / 20;
-  h.drawFrame();
-  if (st && st.count) {
-    const c = h.ctx;
-    c.fillStyle = 'rgba(42,111,219,0.75)';
-    st.hist.forEach((f, b) => {
-      if (!f) return;
-      const x0 = h.px(b * st.binWidth);
-      const x1 = h.px((b + 1) * st.binWidth);
-      c.fillRect(x0 + 0.5, h.py(f), x1 - x0 - 1, h.py(0) - h.py(f));
-    });
-    h.text(`MTL ${st.mtl.toFixed(2)} ± ${st.sd.toFixed(2)} µm`, h.pad.l + 8, h.pad.t + 6);
-    h.text(`n = ${st.count} (${state.sim.mineral.populationLength ? 'density-weighted, Ketcham' : 'length-weighted, geometric'})`, h.pad.l + 8, h.pad.t + 22, { color: '#6b7078', font: '11px system-ui' });
-  }
+  state.histStats = snap ? Simulation.confinedStats(snap, { binWidth: 0.5 }) : null;
+  drawHist();
 
   renderReadouts();
 }
+
+function drawHist() {
+  const h = histAxes;
+  const st = state.histStats;
+  h.begin();
+  const ymax = st ? Math.max(0.1, ...st.hist) * 1.15 : 0.2;
+  h.y1 = Math.ceil(ymax * 20) / 20;
+  h.drawFrame();
+  if (!st || !st.count) return;
+  const c = h.ctx;
+  // each bar coloured by the mean age at which its tracks formed
+  st.hist.forEach((f, b) => {
+    if (!f) return;
+    const x0 = h.px(b * st.binWidth);
+    const x1 = h.px((b + 1) * st.binWidth);
+    c.fillStyle = timeColour(st.birth[b]);
+    c.fillRect(x0 + 0.5, h.py(f), x1 - x0 - 1, h.py(0) - h.py(f));
+    if (b === state.histHover) {
+      c.strokeStyle = '#1d1f22';
+      c.lineWidth = 1.5;
+      c.strokeRect(x0 + 0.5, h.py(f), x1 - x0 - 1, h.py(0) - h.py(f));
+    }
+  });
+  h.colourBar(timeColour, state.startAge, 0, { label: 'bar colour = mean formation age' });
+  h.text(`MTL ${st.mtl.toFixed(2)} ± ${st.sd.toFixed(2)} µm`, h.pad.l + 8, h.pad.t + 6);
+  h.text(`n = ${st.count} (${state.sim.mineral.populationLength ? 'density-weighted, Ketcham' : 'length-weighted, geometric'})`, h.pad.l + 8, h.pad.t + 22, { color: '#6b7078', font: '11px system-ui' });
+  const b = state.histHover;
+  if (b != null && st.hist[b] > 0) {
+    const lo = b * st.binWidth;
+    h.text(`${lo.toFixed(1)}–${(lo + st.binWidth).toFixed(1)} µm: ${(st.hist[b] * 100).toFixed(1)}%, formed on average at ${st.birth[b].toFixed(1)} Ma`,
+      h.pad.l + 8, h.pad.t + 38, { font: '11px system-ui' });
+  }
+}
+
+$('hist').addEventListener('pointermove', (e) => {
+  const r = $('hist').getBoundingClientRect();
+  const st = state.histStats;
+  const x = histAxes.ix(e.clientX - r.left);
+  const b = st && x >= 0 ? Math.floor(x / st.binWidth) : null;
+  const next = b != null && b < st.hist.length && st.hist[b] > 0 ? b : null;
+  if (next !== state.histHover) {
+    state.histHover = next;
+    drawHist();
+  }
+});
+$('hist').addEventListener('pointerleave', () => {
+  state.histHover = null;
+  drawHist();
+});
 
 function drawLegend() {
   const el = $('legend');
@@ -519,7 +556,7 @@ function drawLegend() {
   el.innerHTML = `<span>${lo}</span><canvas width="90" height="8"></canvas><span>${hi}</span>`;
   const c = el.querySelector('canvas').getContext('2d');
   for (let i = 0; i < 90; i++) {
-    c.fillStyle = ramp(by === 'age' ? 1 - i / 89 : i / 89);
+    c.fillStyle = by === 'age' ? timeRamp(1 - i / 89) : ramp(i / 89);
     c.fillRect(i, 0, 1, 8);
   }
 }
