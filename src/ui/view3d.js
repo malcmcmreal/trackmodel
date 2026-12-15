@@ -65,18 +65,14 @@ export class GrainView {
 
   setGrain(grain) {
     this.grain = grain;
-    // Hexagon vertices in the xy plane (prism flats face ±x at 0°, 60°, 120°)
-    const R = grain.circumradius;
+    // Prism cross-section corners in the xy plane (one face faces +x)
     const hz = grain.length / 2;
-    const ring = [];
-    for (let k = 0; k < 6; k++) {
-      const a = (Math.PI / 3) * k + Math.PI / 6;
-      ring.push([R * Math.cos(a), R * Math.sin(a)]);
-    }
+    const ring = grain.ring;
+    const m = ring.length;
     this.edges = [];
-    for (let k = 0; k < 6; k++) {
+    for (let k = 0; k < m; k++) {
       const [x0, y0] = ring[k];
-      const [x1, y1] = ring[(k + 1) % 6];
+      const [x1, y1] = ring[(k + 1) % m];
       this.edges.push([[x0, y0, hz], [x1, y1, hz]], [[x0, y0, -hz], [x1, y1, -hz]], [[x0, y0, -hz], [x0, y0, hz]]);
     }
   }

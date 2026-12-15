@@ -147,7 +147,7 @@ const semiAxes = new Axes($('semi'), { x0: 0, x1: 18, y0: 0, y1: 0.2, xlabel: 'S
 
 function sliceExtent(grain, angle) {
   const a = (angle * Math.PI) / 180;
-  return grain.circumradius * Math.abs(Math.cos(a)) + (grain.length / 2) * Math.abs(Math.sin(a));
+  return grain.extentAlong([Math.cos(a), 0, Math.sin(a)]);
 }
 
 function currentSlice() {

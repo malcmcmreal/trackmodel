@@ -33,9 +33,9 @@ Tracks are grouped into cohorts, one per time step. Each step converts a cohort'
 
 `src/physics/simulation.js` simulates one grain:
 
-- **Grain**: a hexagonal prism (default 100 µm across flats, 200 µm along c) with c along z.
+- **Grain**: a hexagonal prism for apatite and a tetragonal (square) prism for zircon and monazite (default 100 µm across flats, 200 µm along c) with c along z.
 - **Uranium**: voxels (default 10 µm) each get a concentration drawn from a normal distribution (default 10 ± 2 ppm, truncated at 0). Setting the spread to 0 gives a homogeneous grain.
-- **Uranium zoning** (`uZoning`): zones are shells parallel to the crystal faces, set by a point's depth below the surface. `'concentric'` shells follow all faces; `'radial'` shells follow the prism faces only, so zones are hexagonal tubes around c. Styles:
+- **Uranium zoning** (`uZoning`): zones are shells parallel to the crystal faces, set by a point's depth below the surface. `'concentric'` shells follow all faces; `'radial'` shells follow the prism faces only, so zones are prismatic tubes around c. Styles:
   - `'coreRim'`: `uRim` within `uZoneWidth` µm of the surface, `uMean` (the core) inside
   - `'linear'`: linear from `uRim` at the surface to `uMean` at the centre
   - `'oscillatory'`: bands `uZoneWidth` µm thick, alternating `uRim` (outermost) and `uMean`

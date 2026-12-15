@@ -1,39 +1,56 @@
-// Apatite grain geometry and uranium distribution.
+// Grain geometry and uranium distribution.
 //
-// The grain is a hexagonal prism with the crystallographic c-axis along z,
-// centred on the origin. Lengths are in µm.
+// The grain is a right prism with the crystallographic c-axis along z,
+// centred on the origin: hexagonal for apatite, tetragonal (square cross
+// section) for zircon and monazite. Lengths are in µm.
 
 import { normal } from './random.js';
 import { AVOGADRO, U238_ATOMIC_FRACTION, U_MOLAR_MASS, DURANGO } from './constants.js';
 
-const HEX_NORMALS = [0, 60, 120].map((d) => {
-  const r = (d * Math.PI) / 180;
-  return [Math.cos(r), Math.sin(r)];
-});
+/** Outward prism-face normals in the xy plane; one face always faces +x. */
+function prismNormals(sides) {
+  return Array.from({ length: sides }, (_, k) => {
+    const r = (2 * Math.PI * k) / sides;
+    return [Math.cos(r), Math.sin(r)];
+  });
+}
 
-export class HexPrismGrain {
+export class PrismGrain {
   /**
    * @param {object} o
+   * @param {number} [o.sides=6]    6 = hexagonal prism, 4 = tetragonal prism
    * @param {number} [o.width=100]  distance across the prism flats, µm
    * @param {number} [o.length=200] length along c, µm
    */
-  constructor({ width = 100, length = 200 } = {}) {
+  constructor({ sides = 6, width = 100, length = 200 } = {}) {
+    this.sides = sides;
+    this.shape = sides === 4 ? 'tetragonal' : sides === 6 ? 'hexagonal' : `${sides}-sided`;
     this.width = width;
     this.length = length;
     this.apothem = width / 2;
-    this.circumradius = this.apothem / Math.cos(Math.PI / 6);
+    this.circumradius = this.apothem / Math.cos(Math.PI / sides);
+    this.prismNormals = prismNormals(sides);
+    // Cross-section corners, between adjacent prism faces
+    this.ring = Array.from({ length: sides }, (_, k) => {
+      const a = (Math.PI * (2 * k + 1)) / sides;
+      return [this.circumradius * Math.cos(a), this.circumradius * Math.sin(a)];
+    });
     // Bounding planes as {n, d}: points inside satisfy n·p <= d.
-    this.planes = [];
-    for (const [x, y] of HEX_NORMALS) {
-      this.planes.push({ n: [x, y, 0], d: this.apothem });
-      this.planes.push({ n: [-x, -y, 0], d: this.apothem });
-    }
+    this.planes = this.prismNormals.map(([x, y]) => ({ n: [x, y, 0], d: this.apothem }));
     this.planes.push({ n: [0, 0, 1], d: length / 2 });
     this.planes.push({ n: [0, 0, -1], d: length / 2 });
   }
 
+  /** Half-width of the grain along unit vector n (max of n·p over the grain). */
+  extentAlong(n) {
+    let r = 0;
+    for (const [x, y] of this.ring) r = Math.max(r, Math.abs(n[0] * x + n[1] * y));
+    return r + Math.abs(n[2]) * (this.length / 2);
+  }
+
   get volume() {
-    return 2 * Math.sqrt(3) * this.apothem * this.apothem * this.length; // µm^3
+    const a = this.apothem;
+    return this.sides * a * a * Math.tan(Math.PI / this.sides) * this.length; // µm^3
   }
 
   contains(p) {
@@ -74,6 +91,23 @@ export class HexPrismGrain {
   }
 }
 
+/** Apatite habit: hexagonal prism. */
+export class HexPrismGrain extends PrismGrain {
+  constructor(o = {}) {
+    super({ ...o, sides: 6 });
+  }
+}
+
+/** Zircon / monazite habit: tetragonal (square) prism. */
+export class TetragonalPrismGrain extends PrismGrain {
+  constructor(o = {}) {
+    super({ ...o, sides: 4 });
+  }
+}
+
+/** Prism sides for each mineral's grain. */
+export const GRAIN_SIDES = { apatite: 6, zircon: 4, monazite: 4 };
+
 /** 238U atoms per µm³ for a concentration in ppm (by weight). */
 export function u238AtomsPerUm3(ppm, density = DURANGO.density) {
   const perCm3 = (ppm * 1e-6 * density * AVOGADRO * U238_ATOMIC_FRACTION) / U_MOLAR_MASS;
@@ -90,7 +124,7 @@ export const ZONING = ['none', 'coreRim', 'linear', 'oscillatory'];
  * zones are nested shells parallel to the crystal faces, as growth zoning is.
  *  - zoneShape 'concentric': depth to the nearest face, prism or basal
  *  - zoneShape 'radial':     depth to the nearest prism face only, so zones
- *                            are hexagonal tubes around the c-axis
+ *                            are prismatic tubes around the c-axis
  *
  * Zoning styles (mean = core U, rim = rim U, width in µm):
  *  - 'none'        homogeneous at `mean`
@@ -147,7 +181,7 @@ export class UField {
   depth(p) {
     const g = this.grain;
     let h = 0;
-    for (const [x, y] of HEX_NORMALS) h = Math.max(h, Math.abs(x * p[0] + y * p[1]));
+    for (const [x, y] of g.prismNormals) h = Math.max(h, Math.abs(x * p[0] + y * p[1]));
     let d = g.apothem - h;
     if (this.zoneShape !== 'radial') d = Math.min(d, g.length / 2 - Math.abs(p[2]));
     return Math.max(0, d);

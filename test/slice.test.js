@@ -45,3 +45,19 @@ test('surface U on the slice tracks the U field', () => {
   const s = new Slice(sim.grain, { angle: 0 });
   close(s.meanU(sim.uField), sim.uField.meanPpm, 2, 'slice U ~ grain U');
 });
+
+test('zircon and monazite grains are tetragonal prisms', async () => {
+  const { Simulation } = await import('../src/physics/simulation.js');
+  for (const mineral of ['zircon', 'monazite']) {
+    const sim = new Simulation({ mineral, width: 100, length: 200, seed: 1 });
+    const g = sim.grain;
+    assert.equal(g.sides, 4);
+    close(g.volume, 100 * 100 * 200, 1e-9, `${mineral} volume`);
+    // prism-parallel central slice is a 100 × 200 rectangle; basal slice a 100 × 100 square
+    close(new Slice(g, { angle: 0, margin: 0 }).fullArea, 100 * 200, 1e-6, `${mineral} prism slice`);
+    close(new Slice(g, { angle: 90, margin: 0 }).fullArea, 100 * 100, 1e-6, `${mineral} basal slice`);
+    assert.ok(g.contains([49, 49, 0]) && !g.contains([51, 0, 0]));
+    close(g.extentAlong([1, 0, 0]), 50, 1e-9, 'extent');
+  }
+  assert.equal(new Simulation({ mineral: 'apatite', seed: 1 }).grain.sides, 6);
+});

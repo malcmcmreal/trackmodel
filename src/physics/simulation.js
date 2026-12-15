@@ -12,7 +12,7 @@
 
 import { discretisePath, reducedStdDev } from './annealing.js';
 import { LAMBDA_238_TOTAL, LAMBDA_238_FISSION, DURANGO, KETCHAM2007_FC } from './constants.js';
-import { HexPrismGrain, UField, u238AtomsPerUm3 } from './grain.js';
+import { PrismGrain, GRAIN_SIDES, UField, u238AtomsPerUm3 } from './grain.js';
 import { makeMineral } from './minerals.js';
 import { makeRng, poisson, randomDirection, normal } from './random.js';
 
@@ -70,7 +70,7 @@ export class Simulation {
     if (o.mineral !== 'apatite') o.segmentHighAngle = false;
     this.options = o;
     this.rng = makeRng(o.seed);
-    this.grain = new HexPrismGrain({ width: o.width, length: o.length });
+    this.grain = new PrismGrain({ sides: GRAIN_SIDES[o.mineral] ?? 6, width: o.width, length: o.length });
     this.uField = new UField(this.grain, {
       mean: o.uMean,
       sd: o.uSd,
