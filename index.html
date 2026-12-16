@@ -71,6 +71,10 @@
         <label>Dpar (µm) <input id="dpar" type="number" value="1.83" min="0.5" max="6" step="0.01" /></label>
         <button id="durango" class="small">Reset to Durango</button>
         </div>
+        <div id="pit-only" hidden>
+          <label>Track opening width (µm) <input id="pitWidth" type="number" value="1.00" min="0.1" max="6" step="0.01" /></label>
+          <div class="help">Width of the etched track opening on the polished surface (the zircon or monazite equivalent of Dpar). Used only to draw the openings to scale in the slice view.</div>
+        </div>
         <label><span id="l0label">l₀,c override (µm)</span> <input id="l0c" type="number" placeholder="from Dpar" min="5" max="20" step="0.01" /></label>
         <label>Shortest observable track (µm) <input id="minLength" type="number" value="2.18" min="0" max="8" step="0.01" /></label>
         <label>Tracks collapse below (µm) <input id="collapseLength" type="number" value="4" min="0" max="10" step="0.1" /></label>

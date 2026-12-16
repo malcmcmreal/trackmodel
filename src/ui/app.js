@@ -204,7 +204,7 @@ function drawSurface(slice, res) {
     ctx.setLineDash([]);
   }
   let note = '';
-  if (res) note = drawSemis(ctx, X, res, inner, slice);
+  if (res) note = drawSemis(ctx, X, res, inner, slice, sc);
   // scale bar
   const bar = [10, 20, 50, 100].find((b) => b * sc > 40) || 100;
   ctx.fillStyle = '#1d1f22';
@@ -214,11 +214,23 @@ function drawSurface(slice, res) {
   ctx.fillText(`${bar} µm`, w - pad, h - 12);
   ctx.textAlign = 'left';
   ctx.fillStyle = '#6b7078';
-  ctx.fillText(`dots: surface intersections · dashed: counting area${$('showUMap').checked ? ' · shading: U' : ''}`, pad, 12);
+  const ow = state.sim ? openingWidth() : 0;
+  const owLabel = state.sim?.mineral.id === 'apatite' ? 'Dpar' : 'width';
+  ctx.fillText(`dots: track openings (${owLabel} ${ow.toFixed(2)} µm, to scale) · dashed: counting area${$('showUMap').checked ? ' · shading: U' : ''}`, pad, 12);
   if (note) ctx.fillText(note, pad, 26);
 }
 
 const MAX_DRAWN_SEMIS = 60000;
+
+// Default etched track-opening widths (µm) for minerals without a Dpar input.
+// Illustrative values; the user can change them.
+const PIT_WIDTH = { apatite: 1.83, zircon: 1.0, monazite: 1.0 };
+
+/** Track opening width on the surface (µm): Dpar for apatite, the opening box otherwise. */
+function openingWidth() {
+  const v = state.sim.mineral.id === 'apatite' ? parseFloat($('dpar').value) : parseFloat($('pitWidth').value);
+  return Number.isFinite(v) && v > 0 ? v : PIT_WIDTH[state.sim.mineral.id];
+}
 
 function pointInPolygon([x, y], poly) {
   let inside = false;
@@ -237,7 +249,7 @@ function pointInPolygon([x, y], poly) {
  * shape of a randomly chosen simulated semi-track and sits within about one
  * track spacing of the original, so U zoning patterns are kept.
  */
-function drawSemis(ctx, X, res, inner, slice) {
+function drawSemis(ctx, X, res, inner, slice, sc) {
   const by = $('colorBy').value;
   const rcMin = state.sim.mineral.rcMin;
   const colour = (s) => ramp(by === 'rc' ? (s.rc - rcMin) / (1 - rcMin) : by === 'len' ? s.length / 17 : s.birth / state.startAge);
@@ -305,13 +317,16 @@ function drawSemis(ctx, X, res, inner, slice) {
     }
     ctx.stroke();
   });
-  if (!dense) {
-    ctx.fillStyle = '#1d1f22';
-    for (const list of bins) for (let i = 0; i < list.length; i += 2) {
-      const a = X(list[i]);
-      ctx.fillRect(a[0] - 1, a[1] - 1, 2, 2);
-    }
+  // track openings at true size: diameter = Dpar (or opening width) in µm × px/µm
+  const r = Math.max(0.6, (openingWidth() * sc) / 2);
+  ctx.fillStyle = '#1d1f22';
+  ctx.beginPath();
+  for (const list of bins) for (let i = 0; i < list.length; i += 2) {
+    const a = X(list[i]);
+    ctx.moveTo(a[0] + r, a[1]);
+    ctx.arc(a[0], a[1], r, 0, 2 * Math.PI);
   }
+  ctx.fill();
   ctx.restore();
   void colour;
   if (scale <= 1) return '';
@@ -647,6 +662,8 @@ $('mineral').onchange = () => {
   $('zircon-only').hidden = !zr;
   $('apatite-only').hidden = m !== 'apatite';
   $('apatite-only-2').hidden = m !== 'apatite';
+  $('pit-only').hidden = m === 'apatite';
+  $('pitWidth').value = PIT_WIDTH[m].toFixed(2);
   $('l0label').textContent = m === 'apatite' ? 'l₀,c override (µm)' : 'l₀ override (µm)';
   $('l0c').placeholder = mz ? '10.60 (Jones et al.)' : zr ? '11.17' : 'from Dpar';
   $('l0c').value = '';
@@ -668,6 +685,7 @@ $('mineral').onchange = () => {
 for (const id of ['showSlice', 'sliceAngle', 'sliceOffset', 'sliceMargin']) $(id).oninput = () => !state.playing && render();
 $('showGhost').onchange = render;
 $('showUMap').onchange = render;
+$('pitWidth').oninput = () => !state.playing && render();
 window.addEventListener('resize', () => render());
 window.addEventListener('keydown', (e) => {
   if (e.code === 'Space' && e.target.tagName !== 'INPUT') {
